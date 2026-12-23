@@ -1,5 +1,5 @@
 import { useRef, useEffect, type RefObject, type Dispatch, type SetStateAction } from 'react';
-import { Search, Filter, Edit, Trash, AlertTriangle, Truck } from 'lucide-react';
+import { Search, Filter, Edit, Trash, AlertTriangle, ClipboardCheck, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Producto } from '@/types';
 
@@ -24,6 +24,7 @@ interface ProductosTableProps {
   onEdit: (p: Producto) => void;
   onDelete: (p: Producto) => void;
   onIngreso: (p: Producto) => void;
+  onAjustar: (p: Producto) => void;
   soloLectura?: boolean;
 }
 
@@ -31,7 +32,7 @@ export default function ProductosTable({
   productos, searchTerm, setSearchTerm,
   selectedCategory, setSelectedCategory, availableCategories,
   showOnlyLowStock, isCategoryMenuOpen, setIsCategoryMenuOpen, categoryMenuRef,
-  onEdit, onDelete, onIngreso, soloLectura = false,
+  onEdit, onDelete, onIngreso, onAjustar, soloLectura = false,
 }: ProductosTableProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -172,7 +173,7 @@ export default function ProductosTable({
                 </td>
                 {!soloLectura && (
                   <td className="px-6 py-4 text-right">
-                    <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity group">
+                    <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => onIngreso(product)}
@@ -180,6 +181,14 @@ export default function ProductosTable({
                         title="Ingresar mercadería"
                       >
                         <Truck className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAjustar(product)}
+                        className="p-1.5 text-slate-400 hover:text-amber-600 rounded-md hover:bg-amber-50 transition-colors"
+                        title="Ajustar stock"
+                      >
+                        <ClipboardCheck className="w-4 h-4" />
                       </button>
                       <button
                         type="button"

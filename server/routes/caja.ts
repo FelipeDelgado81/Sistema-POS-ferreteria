@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { requireAuth } from '../lib/auth';
+import { requireAdmin, requireAuth } from '../lib/auth';
+import { fechaChile } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
 import { leerTodo } from '../lib/paginar';
 import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
@@ -31,14 +32,15 @@ async function buildCajaActual(cajaRow: Row | null) {
 
   const admin = getSupabaseAdmin();
 
-  const ventas = await leerTodo(() =>
-    admin
+  const ventas = await leerTodo(() => {
+    const query = admin
       .from('ventas')
       .select('id, fecha, total, medio_pago, usuario_nombre')
       .eq('estado', 'completada')
-      .gte('fecha', cajaRow.created_at)
-      .order('fecha'),
-  );
+      .gte('fecha', cajaRow.created_at);
+    // Una caja cerrada no suma lo que se venda después del cierre.
+    return (cajaRow.closed_at ? query.lte('fecha', cajaRow.closed_at) : query).order('fecha');
+  });
 
   const movimientos = unwrapSupabaseResult(
     await admin
@@ -116,7 +118,7 @@ async function fetchCajaHoy(): Promise<Row | null> {
     await getSupabaseAdmin()
       .from('caja_diaria')
       .select(CAJA_SELECT)
-      .eq('fecha', new Date().toISOString().slice(0, 10))
+      .eq('fecha', fechaChile())
       .limit(1),
   ) as Row[];
 
@@ -234,6 +236,29 @@ router.post(
           closed_at: new Date().toISOString(),
         })
         .eq('id', cajaRow.id)
+        .select(CAJA_SELECT)
+        .single(),
+    ) as Row;
+
+    res.status(200).json(await buildCajaActual(actualizada));
+  }),
+);
+
+// Para corregir un cierre hecho por error: sin caja abierta no se puede vender.
+router.post(
+  '/reabrir',
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    const caja = await fetchCajaHoy();
+    if (caja?.estado !== 'cerrada') {
+      throw createHttpError(409, 'No hay una caja cerrada hoy');
+    }
+
+    const actualizada = unwrapSupabaseResult(
+      await getSupabaseAdmin()
+        .from('caja_diaria')
+        .update({ estado: 'abierta', efectivo_fisico: null, diferencia: null, closed_at: null })
+        .eq('id', caja.id)
         .select(CAJA_SELECT)
         .single(),
     ) as Row;

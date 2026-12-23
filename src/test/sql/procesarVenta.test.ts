@@ -67,6 +67,36 @@ describe('procesar_venta', () => {
     expect((await base.filas('select stock from productos'))[0].stock).toBe(8);
   });
 
+  it('rechaza un fiado sin cliente', async () => {
+    await expect(
+      base.filas("select procesar_venta(p_items => $1::jsonb, p_medio_pago => 'fiado')", [
+        JSON.stringify([{ producto_id: productoId, cantidad: 1 }]),
+      ]),
+    ).rejects.toThrow('Una venta fiada necesita un cliente');
+    expect(await ventas()).toHaveLength(0);
+  });
+
+  it.each([
+    ['sin caja', 'truncate caja_diaria cascade'],
+    ['con la caja cerrada', "update caja_diaria set estado = 'cerrada'"],
+    ['con la caja de otro día', 'update caja_diaria set fecha = fecha - 1'],
+  ])('no vende %s', async (_caso, sql) => {
+    await base.db.exec(sql);
+    await expect(vender('minorista')).rejects.toThrow('No hay una caja abierta hoy');
+    expect((await base.filas('select stock from productos'))[0].stock).toBe(10);
+  });
+
+  it('la caja nueva usa el día de Chile', async () => {
+    const [{ igual }] = await base.filas(
+      "select fecha = (now() at time zone 'America/Santiago')::date as igual from caja_diaria",
+    );
+    expect(igual).toBe(true);
+    const [{ valor }] = await base.filas(
+      "select pg_get_expr(adbin, adrelid) as valor from pg_attrdef where adrelid = 'caja_diaria'::regclass and pg_get_expr(adbin, adrelid) ~* 'santiago'",
+    );
+    expect(valor).toBeTruthy();
+  });
+
   it('al anular guarda quién lo hizo', async () => {
     const id = await vender('minorista');
     await base.filas(`select anular_venta($1::uuid, 'Error', '${USUARIO}', 'Ana')`, [id]);

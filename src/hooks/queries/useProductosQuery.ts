@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Producto, ProductoForm } from '@/types';
+import type { AjusteStockForm, Producto, ProductoForm } from '@/types';
 import {
+  ajustarStock,
   getProductos,
   createProducto,
   updateProducto,
@@ -48,6 +49,16 @@ export function useDeleteProducto() {
       qc.setQueryData<Producto[]>(PRODUCTOS_KEY, (prev = []) =>
         prev.filter((p) => p.id !== id),
       );
+    },
+  });
+}
+
+export function useAjustarStock() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: AjusteStockForm }) => ajustarStock(id, payload),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: PRODUCTOS_KEY });
     },
   });
 }

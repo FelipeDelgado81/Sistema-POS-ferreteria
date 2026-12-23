@@ -16,7 +16,10 @@ import reportesRouter from './routes/reportes';
 export function createApp(): Express {
   const app = express();
 
-  app.use(cors());
+  // La web y la API comparten dominio. Otros orígenes se autorizan en CORS_ORIGINS.
+  const origenes = (process.env.CORS_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean);
+  if (origenes.length > 0) app.use(cors({ origin: origenes }));
+
   app.use(express.json({ limit: '10mb' }));
 
   app.use('/api/health', healthRouter);

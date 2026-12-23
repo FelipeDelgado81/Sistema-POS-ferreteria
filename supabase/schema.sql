@@ -124,7 +124,7 @@ create table if not exists abonos_fiados (
 
 create table if not exists caja_diaria (
   id uuid primary key default gen_random_uuid(),
-  fecha date not null unique default current_date,
+  fecha date not null unique default (now() at time zone 'America/Santiago')::date,
   fondo_inicial numeric(12, 2) not null default 0 check (fondo_inicial >= 0),
   ventas_efectivo numeric(12, 2) not null default 0 check (ventas_efectivo >= 0),
   ventas_tarjeta numeric(12, 2) not null default 0 check (ventas_tarjeta >= 0),
@@ -157,6 +157,17 @@ create table if not exists devoluciones (
   usuario_nombre text
 );
 
+create table if not exists ajustes_stock (
+  id uuid primary key default gen_random_uuid(),
+  producto_id uuid not null references productos(id) on delete cascade,
+  stock_anterior integer not null,
+  stock_nuevo integer not null check (stock_nuevo >= 0),
+  motivo text not null,
+  usuario_id uuid,
+  usuario_nombre text,
+  created_at timestamptz not null default now()
+);
+
 create index if not exists idx_productos_categoria_id on productos(categoria_id);
 create index if not exists idx_productos_proveedor_id on productos(proveedor_id);
 create index if not exists idx_productos_codigo_barra on productos(codigo_barra);
@@ -177,6 +188,7 @@ create index if not exists idx_historial_precios_compra_proveedor_id on historia
 create index if not exists idx_ventas_cliente_id on ventas(cliente_id);
 create index if not exists idx_caja_diaria_fecha on caja_diaria(fecha);
 create index if not exists idx_movimientos_caja_caja_id on movimientos_caja(caja_id);
+create index if not exists idx_ajustes_stock_producto_id on ajustes_stock(producto_id);
 
 alter table categorias enable row level security;
 alter table proveedores enable row level security;
@@ -192,6 +204,7 @@ alter table abonos_fiados enable row level security;
 alter table caja_diaria enable row level security;
 alter table movimientos_caja enable row level security;
 alter table devoluciones enable row level security;
+alter table ajustes_stock enable row level security;
 
 create or replace function set_updated_at()
 returns trigger as $$
@@ -248,6 +261,21 @@ begin
 
   if p_tipo_precio is null or p_tipo_precio not in ('minorista', 'mayorista') then
     raise exception 'Tipo de precio inválido';
+  end if;
+
+  if p_medio_pago = 'fiado' and p_cliente_id is null then
+    raise exception 'Una venta fiada necesita un cliente';
+  end if;
+
+  -- Bloquear la fila impide que la caja se cierre a mitad de una venta.
+  perform 1
+  from caja_diaria
+  where fecha = (now() at time zone 'America/Santiago')::date
+  and estado = 'abierta'
+  for share;
+
+  if not found then
+    raise exception 'No hay una caja abierta hoy. Abre la caja antes de vender';
   end if;
 
   for v_item in select * from jsonb_array_elements(p_items)
@@ -361,7 +389,7 @@ begin
     );
   end loop;
 
-  if p_medio_pago = 'fiado' and p_cliente_id is not null then
+  if p_medio_pago = 'fiado' then
     insert into fiados (venta_id, cliente_id, saldo_pendiente)
     values (v_venta_id, p_cliente_id, v_total);
   end if;
@@ -462,7 +490,7 @@ begin
 
   select id into v_caja_id
   from caja_diaria
-  where fecha = current_date
+  where fecha = (now() at time zone 'America/Santiago')::date
   and estado = 'abierta'
   limit 1;
 
@@ -604,6 +632,61 @@ revoke execute on function registrar_abono(uuid, numeric, text, text) from publi
 grant execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) to service_role;
 grant execute on function anular_venta(uuid, text, uuid, text) to service_role;
 grant execute on function registrar_abono(uuid, numeric, text, text) to service_role;
+
+create or replace function ajustar_stock(
+  p_producto_id uuid,
+  p_stock_visto integer,
+  p_stock_contado integer,
+  p_motivo text,
+  p_usuario_id uuid default null,
+  p_usuario_nombre text default null
+)
+returns uuid as $$
+declare
+  v_stock integer;
+  v_ajuste_id uuid;
+begin
+  if p_stock_contado is null or p_stock_contado < 0 then
+    raise exception 'El stock contado no puede ser negativo';
+  end if;
+
+  if nullif(trim(p_motivo), '') is null then
+    raise exception 'El motivo es obligatorio';
+  end if;
+
+  select stock into v_stock
+  from productos
+  where id = p_producto_id
+  for update;
+
+  if not found then
+    raise exception 'Producto no encontrado';
+  end if;
+
+  if v_stock is distinct from p_stock_visto then
+    raise exception 'El stock cambió a % mientras ajustabas. Vuelve a contar', v_stock;
+  end if;
+
+  update productos
+  set stock = p_stock_contado
+  where id = p_producto_id;
+
+  insert into ajustes_stock (
+    producto_id, stock_anterior, stock_nuevo, motivo, usuario_id, usuario_nombre
+  )
+  values (
+    p_producto_id, v_stock, p_stock_contado, trim(p_motivo), p_usuario_id, p_usuario_nombre
+  )
+  returning id into v_ajuste_id;
+
+  return v_ajuste_id;
+end;
+$$ language plpgsql;
+
+alter function ajustar_stock(uuid, integer, integer, text, uuid, text) set search_path = public;
+
+revoke execute on function ajustar_stock(uuid, integer, integer, text, uuid, text) from public, anon, authenticated;
+grant execute on function ajustar_stock(uuid, integer, integer, text, uuid, text) to service_role;
 
 insert into categorias (nombre)
 values

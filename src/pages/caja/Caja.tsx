@@ -12,6 +12,9 @@ import { type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import Modal from '@/components/shared/Modal';
 import type { CajaLinea, CajaLineaTipo } from '@/types';
+import { useAuth } from '@/hooks/useAuth';
+import { useReabrirCaja } from '@/hooks/queries/useCajaQuery';
+import { extractError } from '@/lib/errores';
 import { useCaja } from './hooks/useCaja';
 
 const money = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
@@ -45,6 +48,8 @@ function montoLinea(l: CajaLinea): string {
 
 export default function Caja() {
   const c = useCaja();
+  const { esAdmin } = useAuth();
+  const reabrir = useReabrirCaja();
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -119,9 +124,22 @@ export default function Caja() {
                 <p className="text-sm text-emerald-700">
                   Cierre con {c.caja.diferencia === 0
                     ? 'cuadre exacto'
-                    : `${c.caja.diferencia! > 0 ? 'sobrante' : 'faltante'} de ${money(Math.abs(c.caja.diferencia!))}`}.
+                    : `${c.caja.diferencia! > 0 ? 'sobrante' : 'faltante'} de ${money(Math.abs(c.caja.diferencia!))}`}. Hoy no se puede vender hasta reabrirla.
                 </p>
+                {reabrir.error && (
+                  <p role="alert" className="text-sm text-rose-700">{extractError(reabrir.error)}</p>
+                )}
               </div>
+              {esAdmin && (
+                <button
+                  onClick={() => reabrir.mutate()}
+                  disabled={reabrir.isPending}
+                  className="flex items-center gap-2 bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-800 px-4 py-2 rounded-lg font-medium transition-colors disabled:opacity-50"
+                >
+                  <Unlock className="w-4 h-4" />
+                  Reabrir caja
+                </button>
+              )}
             </div>
           )}
 

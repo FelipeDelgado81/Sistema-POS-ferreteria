@@ -109,15 +109,20 @@ export default function ProductoModal({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Stock Actual</label>
+            <label htmlFor="producto-stock" className="block text-sm font-medium text-slate-700 mb-1">Stock Actual</label>
             <input
+              id="producto-stock"
               required
+              disabled={currentProduct !== null}
               type="number"
               min="0"
               value={formData.stock}
               onChange={(e) => setFormData({ ...formData, stock: Number(e.target.value) })}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none disabled:bg-slate-50 disabled:text-slate-500"
             />
+            {currentProduct && (
+              <p className="mt-1 text-xs text-slate-500">Para corregirlo usa «Ajustar stock» en la tabla.</p>
+            )}
           </div>
 
           <div>

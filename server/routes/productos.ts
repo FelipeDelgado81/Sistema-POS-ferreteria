@@ -83,14 +83,23 @@ router.post(
       rows.map((r) => r.codigo_barra),
     );
 
-    unwrapSupabaseResult(
-      await supabase.from('productos').upsert(rows, { onConflict: 'codigo_barra' }),
-    );
+    const nuevos = rows.filter((r) => !existentes.has(r.codigo_barra));
+    // A los que ya existen no se les toca el stock (solo cambia por ventas,
+    // ingresos, anulaciones o ajustes) ni el proveedor, que no viene en el CSV.
+    const actualizados = rows
+      .filter((r) => existentes.has(r.codigo_barra))
+      .map(({ stock: _stock, proveedor_id: _proveedor, ...resto }) => resto);
 
-    const actualizados = rows.filter((r) => existentes.has(r.codigo_barra)).length;
-    const creados = rows.length - actualizados;
+    if (nuevos.length > 0) {
+      unwrapSupabaseResult(await supabase.from('productos').insert(nuevos));
+    }
+    if (actualizados.length > 0) {
+      unwrapSupabaseResult(
+        await supabase.from('productos').upsert(actualizados, { onConflict: 'codigo_barra' }),
+      );
+    }
 
-    res.status(200).json({ creados, actualizados, errores });
+    res.status(200).json({ creados: nuevos.length, actualizados: actualizados.length, errores });
   }),
 );
 
@@ -138,7 +147,8 @@ router.put(
   requireAdmin,
   asyncHandler(async (req, res) => {
     const supabase = getSupabaseAdmin();
-    const productoDb = await mapProductoToDb(supabase, req.body);
+    // El stock no se edita aquí: pisaría las ventas hechas con el formulario abierto.
+    const { stock: _stock, ...productoDb } = await mapProductoToDb(supabase, req.body);
 
     const producto = unwrapSupabaseResult(
       await supabase
@@ -160,6 +170,33 @@ router.delete(
     const supabase = getSupabaseAdmin();
     unwrapSupabaseResult(await supabase.from('productos').delete().eq('id', req.params.id));
     res.status(200).json({ success: true });
+  }),
+);
+
+router.post(
+  '/:id/ajuste',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const { stockVisto, stockContado } = req.body ?? {};
+    const motivo = String(req.body?.motivo || '').trim();
+
+    if (!Number.isInteger(stockVisto) || !Number.isInteger(stockContado) || stockContado < 0) {
+      throw createHttpError(400, 'El stock contado debe ser un entero mayor o igual a cero');
+    }
+    if (!motivo) throw createHttpError(400, 'El motivo es obligatorio');
+
+    const id = unwrapSupabaseResult(
+      await getSupabaseAdmin().rpc('ajustar_stock', {
+        p_producto_id: req.params.id,
+        p_stock_visto: stockVisto,
+        p_stock_contado: stockContado,
+        p_motivo: motivo,
+        p_usuario_id: req.user?.id,
+        p_usuario_nombre: req.user?.name,
+      }),
+    );
+
+    res.status(201).json({ id });
   }),
 );
 

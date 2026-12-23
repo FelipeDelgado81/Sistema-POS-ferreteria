@@ -157,6 +157,12 @@ export default function ImportProductosModal({ isOpen, onClose, productos }: Imp
                 <Resumen label="Con error" value={filasConError.length} color="text-rose-600" />
               </div>
 
+              {actualizan > 0 && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+                  Los productos que ya existen se actualizan, pero conservan su stock actual.
+                </p>
+              )}
+
               <div className="border border-slate-200 rounded-lg overflow-hidden">
                 <div className="max-h-64 overflow-auto">
                   <table className="w-full text-sm">

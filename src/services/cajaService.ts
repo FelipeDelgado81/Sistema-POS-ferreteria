@@ -23,6 +23,11 @@ export const registrarMovimiento = async (
   return data;
 };
 
+export const reabrirCaja = async (): Promise<CajaActual> => {
+  const { data } = await api.post<CajaActual>('/caja/reabrir');
+  return data;
+};
+
 export const cerrarCaja = async (payload: CerrarCajaForm): Promise<CajaActual> => {
   const { data } = await api.post<CajaActual>('/caja/cerrar', payload);
   return data;

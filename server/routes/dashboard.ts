@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../lib/auth';
+import { fechaChile, inicioDiaChile } from '../lib/fechas';
 import { asyncHandler } from '../lib/http';
 import { leerTodo } from '../lib/paginar';
 import { getSupabaseAdmin } from '../lib/supabase';
@@ -11,16 +12,6 @@ router.use(requireAuth);
 const TIME_ZONE = 'America/Santiago';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Fecha local (YYYY-MM-DD) en la zona horaria de la ferretería.
-function localDateKey(date: Date): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date);
-}
-
 // Etiqueta corta del día (Lun, Mar, …) capitalizada y sin punto.
 function localDayLabel(date: Date): string {
   const raw = new Intl.DateTimeFormat('es-CL', {
@@ -29,16 +20,6 @@ function localDayLabel(date: Date): string {
   }).format(date);
   const clean = raw.replace('.', '');
   return clean.charAt(0).toUpperCase() + clean.slice(1);
-}
-
-function startOfMonthISO(now: Date): string {
-  const year = Number(
-    new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric' }).format(now),
-  );
-  const month = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, month: '2-digit' }).format(
-    now,
-  );
-  return `${year}-${month}-01T00:00:00`;
 }
 
 // Porcentaje de variación entre dos periodos, redondeado a un decimal.
@@ -68,7 +49,7 @@ router.get(
       admin
         .from('clientes')
         .select('id', { count: 'exact', head: true })
-        .gte('created_at', startOfMonthISO(now)),
+        .gte('created_at', inicioDiaChile(`${fechaChile(now).slice(0, 7)}-01`)),
       leerTodo(() =>
         admin
           .from('detalle_ventas')
@@ -83,14 +64,14 @@ router.get(
     // Total de ventas por día (clave local YYYY-MM-DD).
     const totalPorDia = new Map<string, number>();
     for (const v of ventasRows) {
-      const key = localDateKey(new Date(v.fecha));
+      const key = fechaChile(new Date(v.fecha));
       totalPorDia.set(key, (totalPorDia.get(key) ?? 0) + Number(v.total));
     }
 
     // Buckets de los últimos 14 días, del más antiguo al más reciente.
     const dias = Array.from({ length: 14 }, (_, i) => {
       const date = new Date(now.getTime() - (13 - i) * DAY_MS);
-      const key = localDateKey(date);
+      const key = fechaChile(date);
       return { key, label: localDayLabel(date), total: totalPorDia.get(key) ?? 0 };
     });
 
