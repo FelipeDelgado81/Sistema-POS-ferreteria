@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../lib/auth';
+import { requireAdmin, requireAuth } from '../lib/auth';
 import { asyncHandler, createHttpError } from '../lib/http';
 import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 import {
@@ -36,6 +36,7 @@ async function fetchCodigosExistentes(
 
 router.post(
   '/bulk',
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const productos = req.body?.productos;
     if (!Array.isArray(productos) || productos.length === 0) {
@@ -106,6 +107,7 @@ router.get(
 
 router.post(
   '/',
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const supabase = getSupabaseAdmin();
     const productoDb = await mapProductoToDb(supabase, req.body);
@@ -132,6 +134,7 @@ router.get(
 
 router.put(
   '/:id',
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const supabase = getSupabaseAdmin();
     const productoDb = await mapProductoToDb(supabase, req.body);
@@ -151,6 +154,7 @@ router.put(
 
 router.delete(
   '/:id',
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const supabase = getSupabaseAdmin();
     unwrapSupabaseResult(await supabase.from('productos').delete().eq('id', req.params.id));

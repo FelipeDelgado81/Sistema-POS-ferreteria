@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../lib/auth';
+import { requireAdmin, requireAuth } from '../lib/auth';
 import { asyncHandler } from '../lib/http';
 import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 import { parsePeriodo, resolvePeriodo, relacionUno } from '../lib/reportes';
@@ -20,6 +20,7 @@ const DETALLE_SELECT = `
 
 router.get(
   '/',
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const periodo = parsePeriodo(req.query.periodo);
     const { desdeIso, buckets, keyOf } = resolvePeriodo(periodo, new Date());

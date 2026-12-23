@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../lib/auth';
+import { requireAdmin, requireAuth } from '../lib/auth';
 import { asyncHandler, createHttpError } from '../lib/http';
 import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
@@ -53,6 +53,7 @@ router.get(
 
 router.post(
   '/',
+  requireAdmin,
   asyncHandler(async (req, res) => {
     validateProveedorPayload(req.body);
 
@@ -85,6 +86,7 @@ router.get(
 
 router.put(
   '/:id',
+  requireAdmin,
   asyncHandler(async (req, res) => {
     validateProveedorPayload(req.body);
 
@@ -103,6 +105,7 @@ router.put(
 
 router.delete(
   '/:id',
+  requireAdmin,
   asyncHandler(async (req, res) => {
     unwrapSupabaseResult(
       await getSupabaseAdmin().from('proveedores').delete().eq('id', req.params.id),

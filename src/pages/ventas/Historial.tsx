@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import Modal from '@/components/shared/Modal';
 import ConfirmDialog from '@/components/shared/ConfirmDialog';
 import type { MedioPago, VentaEstado } from '@/types';
+import { useAuth } from '@/hooks/useAuth';
 import { useHistorialVentas } from './hooks/useHistorialVentas';
 
 const money = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
@@ -65,6 +66,7 @@ function ErrorAnular({ mensaje }: { mensaje: string }) {
 
 export default function Historial() {
   const h = useHistorialVentas();
+  const { esAdmin } = useAuth();
   const venta = h.detalle.data;
 
   return (
@@ -141,6 +143,7 @@ export default function Historial() {
               <tr>
                 <th className="px-6 py-4">Fecha</th>
                 <th className="px-6 py-4">Cliente</th>
+                <th className="px-6 py-4">Vendedor</th>
                 <th className="px-6 py-4">Medio</th>
                 <th className="px-6 py-4">Estado</th>
                 <th className="px-6 py-4 text-right">Total</th>
@@ -150,21 +153,21 @@ export default function Historial() {
             <tbody className="divide-y divide-slate-100">
               {h.loading && (
                 <tr>
-                  <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
+                  <td colSpan={7} className="px-6 py-10 text-center text-slate-500">
                     Cargando ventas…
                   </td>
                 </tr>
               )}
               {h.isError && !h.loading && (
                 <tr>
-                  <td colSpan={6} className="px-6 py-10 text-center text-rose-600">
+                  <td colSpan={7} className="px-6 py-10 text-center text-rose-600">
                     No se pudieron cargar las ventas.
                   </td>
                 </tr>
               )}
               {!h.loading && !h.isError && h.ventas.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-6 py-10 text-center text-slate-500">
+                  <td colSpan={7} className="px-6 py-10 text-center text-slate-500">
                     <Receipt className="w-8 h-8 mx-auto mb-2 text-slate-300" />
                     No se encontraron ventas con esos filtros.
                   </td>
@@ -174,6 +177,7 @@ export default function Historial() {
                 <tr key={v.id} className={cn(v.estado === 'anulada' && 'bg-rose-50/40 text-slate-400')}>
                   <td className="px-6 py-4 whitespace-nowrap">{fechaHora(v.fecha)}</td>
                   <td className="px-6 py-4">{v.clienteNombre || 'Sin cliente'}</td>
+                  <td className="px-6 py-4">{v.vendedorNombre || '—'}</td>
                   <td className="px-6 py-4"><MedioBadge medio={v.medioPago} /></td>
                   <td className="px-6 py-4"><EstadoBadge estado={v.estado} /></td>
                   <td className="px-6 py-4 text-right font-semibold text-slate-800">{money(v.total)}</td>
@@ -186,7 +190,7 @@ export default function Historial() {
                       >
                         <Eye className="w-4 h-4" />
                       </button>
-                      {v.estado === 'completada' && (
+                      {esAdmin && v.estado === 'completada' && (
                         <button
                           onClick={() => h.setVentaAAnular(v.id)}
                           className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors"
@@ -284,7 +288,7 @@ export default function Historial() {
 
             {h.anularError && <ErrorAnular mensaje={h.anularError} />}
 
-            {venta.estado === 'completada' && (
+            {esAdmin && venta.estado === 'completada' && (
               <button
                 onClick={() => h.setVentaAAnular(venta.id)}
                 className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-medium rounded-lg transition-colors flex justify-center items-center gap-2"

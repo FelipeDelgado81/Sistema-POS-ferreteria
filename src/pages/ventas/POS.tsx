@@ -13,7 +13,12 @@ export default function POS() {
   const { data: allProductos = [], isLoading: loadingProductos, isError } = useProductosQuery();
   const productos = allProductos.filter((p) => p.active && p.stock > 0);
 
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartItems, setCart] = useState<CartItem[]>([]);
+  // Los precios del carrito siguen a los productos cuando estos se actualizan.
+  const cart = cartItems.map((item) => ({
+    ...(allProductos.find((p) => p.id === item.id) ?? item),
+    quantity: item.quantity,
+  }));
   const [searchTerm, setSearchTerm] = useState('');
   const [priceType, setPriceType] = useState<'retail' | 'wholesale'>('retail');
   const [discount] = useState<{ type: DescuentoTipo; value: number }>({ type: 'none', value: 0 });
@@ -114,12 +119,13 @@ export default function POS() {
       const items = cart.map((item) => ({
         productoId: item.id,
         cantidad: item.quantity,
-        precioUnitario: priceType === 'retail' ? item.priceRetail : item.priceWholesale,
       }));
 
       await createVenta({
         items,
         medioPago,
+        tipoPrecio: priceType === 'retail' ? 'minorista' : 'mayorista',
+        totalEsperado: total,
         descuentoTipo: discount.type,
         descuentoValor: discount.value,
         montoRecibido: montoRecibido != null ? montoRecibido : undefined,
@@ -133,8 +139,6 @@ export default function POS() {
         }).`
       );
       setTimeout(() => setSuccessMessage(''), 3500);
-
-      qc.invalidateQueries({ queryKey: PRODUCTOS_KEY });
     } catch (err) {
       const msg = axios.isAxiosError(err)
         ? (err.response?.data?.error ?? err.message)
@@ -142,6 +146,8 @@ export default function POS() {
       setErrorMessage(msg);
       setTimeout(() => setErrorMessage(''), 4000);
     } finally {
+      // También al fallar: pudo cambiar el precio o el stock.
+      qc.invalidateQueries({ queryKey: PRODUCTOS_KEY });
       setProcessing(false);
     }
   };

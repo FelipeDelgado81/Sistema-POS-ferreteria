@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../lib/auth';
+import { requireAdmin, requireAuth } from '../lib/auth';
 import { asyncHandler, createHttpError } from '../lib/http';
 import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
@@ -18,13 +18,14 @@ function validateVentaPayload(payload: Payload): void {
     throw createHttpError(400, `Medio de pago inválido. Use: ${mediosPago.join(', ')}`);
   }
 
+  if (!['minorista', 'mayorista'].includes(payload.tipoPrecio)) {
+    throw createHttpError(400, 'El tipo de precio debe ser minorista o mayorista');
+  }
+
   for (const item of payload.items) {
     if (!item.productoId) throw createHttpError(400, 'Cada item debe tener productoId');
     if (!Number.isInteger(item.cantidad) || item.cantidad < 1) {
       throw createHttpError(400, 'La cantidad debe ser un entero positivo');
-    }
-    if (Number(item.precioUnitario) < 0) {
-      throw createHttpError(400, 'El precio unitario no puede ser negativo');
     }
   }
 }
@@ -36,20 +37,27 @@ router.post(
     const payload = req.body;
     validateVentaPayload(payload);
 
+    if (Number(payload.descuentoValor || 0) !== 0 && req.user?.role !== 'admin') {
+      throw createHttpError(403, 'Solo un administrador puede aplicar descuentos');
+    }
+
     const items = payload.items.map((item: Payload) => ({
       producto_id: item.productoId,
       cantidad: item.cantidad,
-      precio_unitario: Number(item.precioUnitario),
     }));
 
     const ventaId = unwrapSupabaseResult(
       await getSupabaseAdmin().rpc('procesar_venta', {
         p_items: items,
         p_medio_pago: payload.medioPago,
+        p_tipo_precio: payload.tipoPrecio,
         p_descuento_tipo: payload.descuentoTipo || 'none',
         p_descuento_valor: Number(payload.descuentoValor || 0),
         p_cliente_id: payload.clienteId || null,
         p_monto_recibido: payload.montoRecibido != null ? Number(payload.montoRecibido) : null,
+        p_total_esperado: payload.totalEsperado != null ? Number(payload.totalEsperado) : null,
+        p_usuario_id: req.user?.id,
+        p_usuario_nombre: req.user?.name,
       }),
     );
 
@@ -66,6 +74,7 @@ const VENTA_LIST_SELECT = `
   medio_pago,
   estado,
   numero_dte,
+  usuario_nombre,
   clientes(razon_social)
 `;
 
@@ -82,6 +91,7 @@ const VENTA_DETALLE_SELECT = `
   monto_recibido,
   vuelto,
   numero_dte,
+  usuario_nombre,
   clientes(razon_social, rut),
   detalle_ventas(
     producto_id,
@@ -109,6 +119,7 @@ function mapVentaListFromDb(row: Row) {
     medioPago: row.medio_pago,
     estado: row.estado,
     numeroDte: row.numero_dte ?? null,
+    vendedorNombre: row.usuario_nombre ?? null,
   };
 }
 
@@ -178,6 +189,7 @@ router.get(
 router.post(
   '/:id/anular',
   requireAuth,
+  requireAdmin,
   asyncHandler(async (req, res) => {
     const motivo = String(req.body?.motivo || '').trim() || null;
 
@@ -185,6 +197,8 @@ router.post(
       await getSupabaseAdmin().rpc('anular_venta', {
         p_venta_id: req.params.id,
         p_motivo: motivo,
+        p_usuario_id: req.user?.id,
+        p_usuario_nombre: req.user?.name,
       }),
     );
 

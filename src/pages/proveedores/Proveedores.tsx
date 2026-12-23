@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Search, Plus, Truck, AlertTriangle, FileText, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { useAuth } from '@/hooks/useAuth';
 import type { ProveedorForm } from '@/types';
 import { useProveedoresQuery, useCreateProveedor } from '@/hooks/queries/useProveedoresQuery';
 import Modal from '@/components/shared/Modal';
@@ -13,6 +14,7 @@ const emptyForm: ProveedorForm = {
 };
 
 export default function Proveedores() {
+  const { esAdmin } = useAuth();
   const { data: proveedores = [], isLoading, error } = useProveedoresQuery();
   const createMutation = useCreateProveedor();
 
@@ -59,13 +61,15 @@ export default function Proveedores() {
             <FileText className="w-4 h-4" />
             Exportar
           </button>
-          <button
-            onClick={handleOpenModal}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm shadow-orange-600/20"
-          >
-            <Plus className="w-4 h-4" />
-            Nuevo Proveedor
-          </button>
+          {esAdmin && (
+            <button
+              onClick={handleOpenModal}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm shadow-orange-600/20"
+            >
+              <Plus className="w-4 h-4" />
+              Nuevo Proveedor
+            </button>
+          )}
         </div>
       </div>
 

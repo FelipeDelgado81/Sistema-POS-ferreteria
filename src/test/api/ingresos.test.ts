@@ -68,7 +68,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv('SUPABASE_URL', 'http://localhost');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'clave-de-prueba');
-  getUser.mockResolvedValue({ data: { user: { id: 'u1', email: 'a@b.cl' } }, error: null });
+  getUser.mockResolvedValue({ data: { user: { id: 'u1', email: 'a@b.cl', app_metadata: { role: 'admin' } } }, error: null });
   consulta.select.mockReturnValue(consulta);
   consulta.order.mockReturnValue(consulta);
   consulta.limit.mockResolvedValue({ data: [filaCompra], error: null });
