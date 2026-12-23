@@ -1,13 +1,12 @@
 import { Router } from 'express';
 import { requireAuth } from '../lib/auth';
 import { asyncHandler } from '../lib/http';
-import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
+import { leerTodo } from '../lib/paginar';
+import { getSupabaseAdmin } from '../lib/supabase';
 
 const router = Router();
 
 router.use(requireAuth);
-
-type Row = Record<string, any>;
 
 const TIME_ZONE = 'America/Santiago';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -57,27 +56,28 @@ router.get(
     // 14 días para cubrir la semana actual y la anterior.
     const desde = new Date(now.getTime() - 14 * DAY_MS);
 
-    const [ventas, productos, clientesCount, detalles] = await Promise.all([
-      admin
-        .from('ventas')
-        .select('fecha, total')
-        .eq('estado', 'completada')
-        .gte('fecha', desde.toISOString()),
-      admin.from('productos').select('stock, stock_minimo').eq('activo', true),
+    const [ventasRows, productosRows, clientesCount, detallesRows] = await Promise.all([
+      leerTodo(() =>
+        admin
+          .from('ventas')
+          .select('fecha, total')
+          .eq('estado', 'completada')
+          .gte('fecha', desde.toISOString()),
+      ),
+      leerTodo(() => admin.from('productos').select('stock, stock_minimo').eq('activo', true)),
       admin
         .from('clientes')
         .select('id', { count: 'exact', head: true })
         .gte('created_at', startOfMonthISO(now)),
-      admin
-        .from('detalle_ventas')
-        .select('cantidad, total, productos(nombre), ventas!inner(estado, fecha)')
-        .eq('ventas.estado', 'completada')
-        .gte('ventas.fecha', new Date(now.getTime() - 30 * DAY_MS).toISOString()),
+      leerTodo(() =>
+        admin
+          .from('detalle_ventas')
+          .select('cantidad, total, productos(nombre), ventas!inner(estado, fecha)')
+          .eq('ventas.estado', 'completada')
+          .gte('ventas.fecha', new Date(now.getTime() - 30 * DAY_MS).toISOString()),
+      ),
     ]);
 
-    const ventasRows = unwrapSupabaseResult(ventas) as Row[];
-    const productosRows = unwrapSupabaseResult(productos) as Row[];
-    const detallesRows = unwrapSupabaseResult(detalles) as Row[];
     const nuevosClientesMes = (clientesCount as { count: number | null }).count ?? 0;
 
     // Total de ventas por día (clave local YYYY-MM-DD).

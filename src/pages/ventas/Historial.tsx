@@ -84,6 +84,12 @@ export default function Historial() {
 
       {h.anularError && !h.selectedId && <ErrorAnular mensaje={h.anularError} />}
 
+      {h.listaIncompleta && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+          Se muestran solo las 200 ventas más recientes, y el total suma solo esas. Acota las fechas para ver el resto.
+        </p>
+      )}
+
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-end gap-4">
         <div>
           <label className="block text-xs font-medium text-slate-500 mb-1">Desde</label>

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../lib/auth';
 import { asyncHandler, createHttpError } from '../lib/http';
+import { leerTodo } from '../lib/paginar';
 import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
 const router = Router();
@@ -30,14 +31,14 @@ async function buildCajaActual(cajaRow: Row | null) {
 
   const admin = getSupabaseAdmin();
 
-  const ventas = unwrapSupabaseResult(
-    await admin
+  const ventas = await leerTodo(() =>
+    admin
       .from('ventas')
       .select('id, fecha, total, medio_pago, usuario_nombre')
       .eq('estado', 'completada')
       .gte('fecha', cajaRow.created_at)
       .order('fecha'),
-  ) as Row[];
+  );
 
   const movimientos = unwrapSupabaseResult(
     await admin

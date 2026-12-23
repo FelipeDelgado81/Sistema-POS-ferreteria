@@ -1,14 +1,13 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
 import { asyncHandler } from '../lib/http';
-import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
+import { leerTodo } from '../lib/paginar';
+import { getSupabaseAdmin } from '../lib/supabase';
 import { parsePeriodo, resolvePeriodo, relacionUno } from '../lib/reportes';
 
 const router = Router();
 
 router.use(requireAuth);
-
-type Row = Record<string, any>;
 
 const DETALLE_SELECT = `
   cantidad,
@@ -26,21 +25,22 @@ router.get(
     const { desdeIso, buckets, keyOf } = resolvePeriodo(periodo, new Date());
     const admin = getSupabaseAdmin();
 
-    const [ventasRes, detallesRes] = await Promise.all([
-      admin
-        .from('ventas')
-        .select('fecha, total')
-        .eq('estado', 'completada')
-        .gte('fecha', desdeIso),
-      admin
-        .from('detalle_ventas')
-        .select(DETALLE_SELECT)
-        .eq('ventas.estado', 'completada')
-        .gte('ventas.fecha', desdeIso),
+    const [ventas, detalles] = await Promise.all([
+      leerTodo(() =>
+        admin
+          .from('ventas')
+          .select('fecha, total')
+          .eq('estado', 'completada')
+          .gte('fecha', desdeIso),
+      ),
+      leerTodo(() =>
+        admin
+          .from('detalle_ventas')
+          .select(DETALLE_SELECT)
+          .eq('ventas.estado', 'completada')
+          .gte('ventas.fecha', desdeIso),
+      ),
     ]);
-
-    const ventas = unwrapSupabaseResult(ventasRes) as Row[];
-    const detalles = unwrapSupabaseResult(detallesRes) as Row[];
 
     const bucketKeys = new Set(buckets.map((b) => b.key));
     const totalPorBucket = new Map<string, number>(buckets.map((b) => [b.key, 0]));

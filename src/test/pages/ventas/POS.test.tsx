@@ -36,7 +36,7 @@ async function abrir() {
       <POS />
     </QueryClientProvider>,
   );
-  await screen.findByRole('button', { name: /Martillo/ });
+  await screen.findAllByRole('button', { name: /Martillo/ });
 }
 
 beforeEach(() => {
@@ -74,5 +74,49 @@ describe('POS', () => {
     expect(await screen.findByText('Los precios cambiaron')).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByText('$1.200').length).toBeGreaterThan(1));
     expect(screen.queryByText('$1.000')).not.toBeInTheDocument();
+  });
+
+  describe('búsqueda', () => {
+    const buscar = (texto: string) =>
+      userEvent.type(screen.getByPlaceholderText(/Escanear código/), texto);
+    const enCarrito = (texto: string) => screen.queryByRole('heading', { name: texto, level: 4 });
+
+    beforeEach(() => {
+      vi.mocked(getProductos).mockResolvedValue([
+        { ...martillo, id: 'p0', code: '555', name: 'Martillo 111' },
+        martillo,
+        { ...martillo, id: 'p2', code: '222', name: 'Sierra', stock: 0 },
+      ]);
+    });
+
+    it('un código exacto agrega ese producto', async () => {
+      await abrir();
+      await buscar('111{Enter}');
+      expect(enCarrito('Martillo')).toBeInTheDocument();
+      expect(enCarrito('Martillo 111')).not.toBeInTheDocument();
+    });
+
+    it('un nombre muestra la lista para elegir y no agrega nada', async () => {
+      await abrir();
+      await buscar('martillo{Enter}');
+      expect(screen.getByText('El carrito está vacío')).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /Martillo/ })).toHaveLength(2);
+
+      await userEvent.click(screen.getByRole('button', { name: /Martillo 111/ }));
+      expect(enCarrito('Martillo 111')).toBeInTheDocument();
+      expect(screen.getByPlaceholderText(/Escanear código/)).toHaveValue('');
+    });
+
+    it('un código sin stock lo explica', async () => {
+      await abrir();
+      await buscar('222{Enter}');
+      expect(screen.getByText('"Sierra" no tiene stock')).toBeInTheDocument();
+    });
+
+    it('sin coincidencias lo avisa', async () => {
+      await abrir();
+      await buscar('zzz{Enter}');
+      expect(screen.getByText('Producto no encontrado')).toBeInTheDocument();
+    });
   });
 });

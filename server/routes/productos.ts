@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
 import { asyncHandler, createHttpError } from '../lib/http';
+import { leerTodo } from '../lib/paginar';
 import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 import {
   PRODUCTOS_SELECT,
@@ -97,9 +98,9 @@ router.get(
   '/',
   asyncHandler(async (_req, res) => {
     const supabase = getSupabaseAdmin();
-    const productos = unwrapSupabaseResult(
-      await supabase.from('productos').select(PRODUCTOS_SELECT).order('nombre'),
-    ) as any[];
+    const productos = await leerTodo(() =>
+      supabase.from('productos').select(PRODUCTOS_SELECT).order('nombre'),
+    );
 
     res.status(200).json(productos.map(mapProductoFromDb));
   }),

@@ -5,8 +5,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import Modal from '@/components/shared/Modal';
 import { PRODUCTOS_KEY, useProductosQuery } from '@/hooks/queries/useProductosQuery';
+import { buscarPorCodigo, filtrarProductos } from './buscarProductos';
 import { createVenta } from '@/services/ventasService';
 import type { Producto, CartItem, MedioPago, DescuentoTipo } from '@/types';
+
+// Dibujar miles de botones haría lenta la pantalla en cada tecla.
+const MAX_VISIBLES = 60;
 
 export default function POS() {
   const qc = useQueryClient();
@@ -20,6 +24,7 @@ export default function POS() {
     quantity: item.quantity,
   }));
   const [searchTerm, setSearchTerm] = useState('');
+  const encontrados = filtrarProductos(productos, searchTerm);
   const [priceType, setPriceType] = useState<'retail' | 'wholesale'>('retail');
   const [discount] = useState<{ type: DescuentoTipo; value: number }>({ type: 'none', value: 0 });
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -42,17 +47,21 @@ export default function POS() {
     e.preventDefault();
     if (!searchTerm.trim()) return;
 
-    const product = productos.find(
-      (p) => p.code === searchTerm || p.name.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    // Solo un código exacto agrega directo. Por nombre se elige de la lista.
+    const product = buscarPorCodigo(allProductos.filter((p) => p.active), searchTerm);
 
-    if (product) {
-      addToCart(product);
-      setSearchTerm('');
-    } else {
-      setErrorMessage('Producto no encontrado');
+    if (product && product.stock > 0) {
+      elegirProducto(product);
+    } else if (product || encontrados.length === 0) {
+      setErrorMessage(product ? `"${product.name}" no tiene stock` : 'Producto no encontrado');
       setTimeout(() => setErrorMessage(''), 2500);
     }
+  };
+
+  const elegirProducto = (product: Producto) => {
+    addToCart(product);
+    setSearchTerm('');
+    searchInputRef.current?.focus();
   };
 
   const addToCart = (product: Producto) => {
@@ -179,7 +188,7 @@ export default function POS() {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Escanear código de barras o buscar producto (Enter para agregar)..."
+              placeholder="Escanear código de barras o escribir el nombre para elegir..."
               className="w-full pl-12 pr-4 py-4 bg-slate-50 border-2 border-slate-200 rounded-lg focus:outline-none focus:border-orange-500 focus:bg-white transition-colors text-lg font-medium"
             />
           </form>
@@ -219,11 +228,15 @@ export default function POS() {
               <div className="col-span-full flex items-center justify-center py-16 text-slate-400">
                 No hay productos con stock disponible
               </div>
+            ) : encontrados.length === 0 ? (
+              <div className="col-span-full flex items-center justify-center py-16 text-slate-400">
+                Ningún producto con stock coincide con la búsqueda
+              </div>
             ) : (
-              productos.map((product) => (
+              encontrados.slice(0, MAX_VISIBLES).map((product) => (
                 <button
                   key={product.id}
-                  onClick={() => addToCart(product)}
+                  onClick={() => elegirProducto(product)}
                   className="flex flex-col items-center justify-center p-4 border border-slate-200 rounded-xl hover:border-orange-500 hover:bg-orange-50/50 transition-all text-center h-32 active:scale-95"
                 >
                   <span className="font-medium text-slate-800 text-sm line-clamp-2 mb-2">{product.name}</span>
@@ -233,6 +246,11 @@ export default function POS() {
                   <span className="text-xs text-slate-400 mt-1">Stock: {product.stock}</span>
                 </button>
               ))
+            )}
+            {encontrados.length > MAX_VISIBLES && (
+              <p className="col-span-full text-center text-sm text-slate-500">
+                Mostrando {MAX_VISIBLES} de {encontrados.length}. Escribe para acotar la lista.
+              </p>
             )}
           </div>
         </div>
