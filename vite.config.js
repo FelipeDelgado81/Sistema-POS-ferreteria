@@ -17,5 +17,10 @@ export default defineConfig({
     globals: true,
     setupFiles: './src/test/setup.js',
     css: false,
+    // Valores ficticios: las pruebas nunca deben usar la base de .env.local.
+    env: {
+      VITE_SUPABASE_URL: 'http://localhost',
+      VITE_SUPABASE_ANON_KEY: 'clave-de-prueba',
+    },
   },
 });

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { isAxiosError } from 'axios';
+import { extractError } from '@/lib/errores';
 import type { Producto, ProductoForm } from '@/types';
 import {
   useProductosQuery,
@@ -20,12 +20,6 @@ const emptyForm: ProductoForm = {
   stock: 0,
   minStock: 0,
 };
-
-function extractError(err: unknown): string {
-  if (isAxiosError(err)) return err.response?.data?.error ?? err.message;
-  if (err instanceof Error) return err.message;
-  return 'Error desconocido';
-}
 
 export function useProductos() {
   const { data: productos = [], isLoading: loading, error: queryError } = useProductosQuery();

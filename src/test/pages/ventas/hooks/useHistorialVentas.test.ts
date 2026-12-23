@@ -135,6 +135,19 @@ describe('useHistorialVentas', () => {
     expect(result.current.selectedId).toBeNull();
   });
 
+  it('si no se puede anular, muestra el motivo', async () => {
+    vi.mocked(anularVenta).mockRejectedValue(new Error('La venta tiene abonos registrados'));
+    const { result } = renderHook(() => useHistorialVentas(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.setVentaAAnular('v1'));
+    await act(async () => result.current.handleAnular());
+    expect(result.current.anularError).toBe('La venta tiene abonos registrados');
+
+    act(() => result.current.setVentaAAnular('v2'));
+    expect(result.current.anularError).toBeNull();
+  });
+
   it('handleAnular no hace nada si no hay venta marcada', async () => {
     const { result } = renderHook(() => useHistorialVentas(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.loading).toBe(false));
