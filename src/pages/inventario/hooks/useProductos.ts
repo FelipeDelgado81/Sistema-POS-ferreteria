@@ -1,9 +1,7 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { isAxiosError } from 'axios';
 import type { Producto, ProductoForm } from '@/types';
 import {
-  PRODUCTOS_KEY,
   useProductosQuery,
   useCreateProducto,
   useUpdateProducto,
@@ -30,7 +28,6 @@ function extractError(err: unknown): string {
 }
 
 export function useProductos() {
-  const qc = useQueryClient();
   const { data: productos = [], isLoading: loading, error: queryError } = useProductosQuery();
   const createMutation = useCreateProducto();
   const updateMutation = useUpdateProducto();
@@ -42,14 +39,6 @@ export function useProductos() {
   const [isModalOpen, setIsModalOpen]         = useState(false);
   const [isConfirmOpen, setIsConfirmOpen]     = useState(false);
   const [productToDelete, setProductToDelete] = useState<Producto | null>(null);
-
-  const setProductos: Dispatch<SetStateAction<Producto[]>> = (update) => {
-    qc.setQueryData<Producto[]>(PRODUCTOS_KEY, (prev = []) =>
-      typeof update === 'function'
-        ? (update as (p: Producto[]) => Producto[])(prev)
-        : update,
-    );
-  };
 
   const handleOpenModal = (product: Producto | null = null) => {
     setCurrentProduct(product);
@@ -89,7 +78,6 @@ export function useProductos() {
 
   return {
     productos,
-    setProductos,
     loading,
     error: error ?? (queryError ? extractError(queryError) : null),
     formData,
