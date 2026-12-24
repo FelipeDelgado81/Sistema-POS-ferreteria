@@ -525,9 +525,16 @@ export interface NotaPendiente {
   monto: number;
 }
 
+export interface BoletaRechazada {
+  id: string;
+  folio: number;
+  motivo: string;
+}
+
 export interface EstadoBoletas {
   activa: boolean;
   avisos: string[];
+  rechazadas: BoletaRechazada[];
   // Boletas de ventas anuladas o devueltas, que necesitan una nota de crédito.
   notas: NotaPendiente[];
 }

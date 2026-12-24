@@ -55,7 +55,7 @@ describe('apagada, como viene de fábrica', () => {
   it('no muestra avisos', async () => {
     const res = await llamar('get', '');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ activa: false, avisos: [], notas: [] });
+    expect(res.body).toEqual({ activa: false, avisos: [], rechazadas: [], notas: [] });
   });
 });
 
@@ -108,6 +108,18 @@ describe('activada', () => {
 
     await base.db.exec('update ventas set devuelto = 600');
     expect((await llamar('get', '')).body.notas).toMatchObject([{ folio: 7, monto: 100 }]);
+  });
+
+  it('el administrador pide emitir de nuevo una rechazada', async () => {
+    activar();
+    await base.filas(
+      "insert into boletas (venta_id, folio, estado, xml, emitida, ultimo_error) values ($1, 7, 'rechazada', '<x/>', now(), 'Firma')",
+      [await vender()],
+    );
+    const [{ id }] = (await llamar('get', '')).body.rechazadas;
+    expect((await llamar('post', `/${id}/emitir-de-nuevo`)).status).toBe(200);
+    expect(await estados()).toEqual(['por_reemplazar']);
+    expect((await llamar('post', `/${id}/emitir-de-nuevo`)).status).toBe(400);
   });
 
   it('rechaza un monto que no es número', async () => {

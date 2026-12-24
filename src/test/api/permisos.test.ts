@@ -44,6 +44,7 @@ const SOLO_ADMIN = [
   ['get', '/api/impresora/disponibles'],
   ['post', '/api/impresora/vista-previa'],
   ['post', '/api/impresora/prueba'],
+  ['post', '/api/boletas/b1/emitir-de-nuevo'],
   ['post', '/api/usuarios'],
   ['put', '/api/usuarios/u1'],
 ] as const;

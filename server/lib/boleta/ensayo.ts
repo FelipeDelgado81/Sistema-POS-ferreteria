@@ -5,6 +5,7 @@ export function siiDeEnsayo(): Sii {
   let envios = 0;
   return {
     enviar: async () => `ENSAYO-${++envios}`,
+    buscar: async () => 'no',
     consultar: async () => ({ estado: 'aceptada' }),
   };
 }

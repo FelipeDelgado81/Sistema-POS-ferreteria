@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
 import { avisosBoleta, marcarNotaCredito, type EstadoBoletas } from '../lib/boleta/avisos';
+import { emitirDeNuevo } from '../lib/boleta/cola';
 import { opcionesBoleta } from '../lib/boleta/programar';
 import { asyncHandler, createHttpError } from '../lib/http';
 
 const router = Router();
 
-const APAGADA: EstadoBoletas = { activa: false, avisos: [], notas: [] };
+const APAGADA: EstadoBoletas = { activa: false, avisos: [], rechazadas: [], notas: [] };
 
 router.get(
   '/',
@@ -28,6 +29,16 @@ router.post(
     if (!(await marcarNotaCredito(String(req.params.id), monto))) {
       throw createHttpError(400, 'El monto cambió. Revisa el aviso de nuevo');
     }
+    res.status(200).json({ ok: true });
+  }),
+);
+
+router.post(
+  '/:id/emitir-de-nuevo',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    if (!(await emitirDeNuevo(String(req.params.id)))) throw createHttpError(400, 'Esa boleta ya no está rechazada');
     res.status(200).json({ ok: true });
   }),
 );

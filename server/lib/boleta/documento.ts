@@ -14,6 +14,8 @@ export interface ConfigBoleta {
   conTarjeta?: boolean;
   // Avisa cuando quedan menos folios que estos.
   avisoFolios?: number;
+  // Dirección de un SII simulado. Sin ella se usa el de ensayo, que no sale a la red.
+  sii?: string;
 }
 
 const MEDIO = { efectivo: '1', tarjeta: '2', transferencia: '3' };

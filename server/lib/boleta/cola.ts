@@ -2,12 +2,13 @@ import { consultar } from '../db';
 import { anotarUltimoFolio, leerCarpeta, leerUltimoFolio, siguienteFolio, type Emision, type UltimoFolio } from './carpeta';
 import { crearBoleta } from './documento';
 
-// Lo que habla con el SII. Por ahora solo existe el de ensayo (ensayo.ts).
+// Lo que habla con el SII: el de ensayo (ensayo.ts) o la conexión directa (sii.ts).
 export interface Sii {
-  // Devuelve el número de envío. Si falla se envía de nuevo el mismo archivo, así que el
-  // definitivo debe reconocer una boleta que ya había llegado.
+  // Devuelve el número de envío.
   enviar(xml: string): Promise<string>;
   consultar(trackId: string): Promise<{ estado: 'procesando' | 'aceptada' | 'rechazada'; detalle?: string }>;
+  // Si el SII ya tiene la boleta de este archivo, o tiene otra con su mismo número.
+  buscar(xml: string): Promise<'recibida' | 'distinta' | 'no'>;
 }
 
 export interface Opciones {
@@ -60,7 +61,7 @@ async function anotarVentas({ config }: Emision, corte: string | undefined, ahor
        and v.fecha >= $2 and ($3::timestamptz is null or v.fecha > $3)
        and not exists (select 1 from boletas b where b.venta_id = v.id)
      order by v.fecha
-     on conflict (venta_id) do nothing`,
+     on conflict do nothing`,
     [mediosConBoleta(config.conTarjeta), new Date(config.desde), corte ?? null, ahora],
   );
 }
@@ -140,27 +141,63 @@ async function atender(estado: string, ahora: Date, accion: (boleta: Record<stri
   }
 }
 
+const OTRA_BOLETA = 'El SII ya tiene otra boleta con este número';
+
+const resolver = (id: string, estado: 'aceptada' | 'rechazada', motivo: string | null = null) =>
+  consultar('update boletas set estado = $2, ultimo_error = $3 where id = $1', [id, estado, motivo]);
+
+// Solo la pide el administrador. La vuelta siguiente confirma que el SII no la tenga y emite otra.
+export async function emitirDeNuevo(id: string): Promise<boolean> {
+  const pedidas = await consultar(
+    `update boletas set estado = 'por_reemplazar', intentos = 0, proximo_intento = '-infinity'
+     where id = $1 and estado = 'rechazada' returning id`,
+    [id],
+  );
+  return pedidas.length > 0;
+}
+
 // Una vuelta completa: anota las ventas nuevas, emite sus boletas, las envía y pregunta por
 // las enviadas. Emitir no necesita internet.
-export async function procesarBoletas({ carpeta, clave, sii, ahora = new Date() }: Opciones & { sii: Sii }): Promise<void> {
+export async function procesarBoletas(
+  { carpeta, clave, conectar, ahora = new Date() }: Opciones & { conectar: (emision: Emision) => Sii },
+): Promise<void> {
   const emision = leerCarpeta(carpeta, clave);
+  const sii = conectar(emision);
   const ultimo = await ultimoFolio(carpeta, ahora);
   await anotarVentas(emision, ultimo.restaurado?.corte, ahora);
+  await atender('por_reemplazar', ahora, async ({ id, xml }) => {
+    if ((await sii.buscar(xml)) === 'recibida') {
+      await resolver(id, 'aceptada');
+      return;
+    }
+    await consultar(
+      `with anterior as (update boletas set estado = 'reemplazada' where id = $1 returning venta_id)
+       insert into boletas (venta_id, proximo_intento) select venta_id, $2 from anterior`,
+      [id, ahora],
+    );
+  });
   await emitir(carpeta, emision, ultimo, ahora);
 
-  await atender('enviada', ahora, async ({ id, track_id: trackId, intentos }) => {
+  await atender('enviada', ahora, async ({ id, xml, track_id: trackId, intentos }) => {
     const { estado, detalle } = await sii.consultar(trackId);
     if (estado === 'procesando') {
       await consultar('update boletas set intentos = intentos + 1, proximo_intento = $2 where id = $1', [
         id, masTarde(ahora, espera(intentos)),
       ]);
+    } else if (estado === 'aceptada' || (await sii.buscar(xml)) === 'recibida') {
+      // Un envío repetido se rechaza aunque la boleta haya llegado bien la primera vez.
+      await resolver(id, 'aceptada');
     } else {
-      await consultar('update boletas set estado = $2, ultimo_error = $3 where id = $1', [
-        id, estado, estado === 'rechazada' ? (detalle ?? 'sin motivo') : null,
-      ]);
+      await resolver(id, 'rechazada', detalle ?? 'Sin motivo');
     }
   });
-  await atender('pendiente', ahora, async ({ id, xml }) => {
+  await atender('pendiente', ahora, async ({ id, xml, intentos }) => {
+    // Un intento que falló pudo haber llegado igual: primero se pregunta.
+    const previa = intentos > 0 ? await sii.buscar(xml) : 'no';
+    if (previa !== 'no') {
+      await (previa === 'recibida' ? resolver(id, 'aceptada') : resolver(id, 'rechazada', OTRA_BOLETA));
+      return;
+    }
     const trackId = await sii.enviar(xml);
     await consultar(
       `update boletas set estado = 'enviada', track_id = $2, enviada = $3, intentos = 0, ultimo_error = null, proximo_intento = $4

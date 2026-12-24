@@ -269,11 +269,12 @@ create table if not exists sesiones (
 create table if not exists boletas (
   id uuid primary key default gen_random_uuid(),
   -- Sin borrado en cascada: la boleta se guarda aunque se quiera borrar la venta.
-  venta_id uuid not null unique references ventas(id),
+  venta_id uuid not null references ventas(id),
   -- El número del SII. Se asigna al emitir y no se repite nunca.
   folio integer unique check (folio > 0),
-  estado text not null default 'por_emitir'
-    check (estado in ('por_emitir', 'pendiente', 'enviada', 'aceptada', 'rechazada')),
+  estado text not null default 'por_emitir' check (
+    estado in ('por_emitir', 'pendiente', 'enviada', 'aceptada', 'rechazada', 'por_reemplazar', 'reemplazada')
+  ),
   -- El archivo firmado, tal como se envía.
   xml text,
   track_id text,
@@ -349,6 +350,8 @@ revoke execute on function productos_por_contar() from public;
 
 create index if not exists idx_boletas_por_atender on boletas(proximo_intento)
   where estado in ('por_emitir', 'pendiente', 'enviada');
+-- Una sola boleta vigente por venta.
+create unique index if not exists idx_boletas_venta_vigente on boletas(venta_id) where estado <> 'reemplazada';
 
 alter table categorias enable row level security;
 alter table proveedores enable row level security;

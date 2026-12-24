@@ -1,5 +1,8 @@
-import { procesarBoletas } from './cola';
+import { createMemoryTokenCache } from 'dte-sdk';
+import type { Emision } from './carpeta';
+import { procesarBoletas, type Sii } from './cola';
 import { siiDeEnsayo } from './ensayo';
+import { siiDirecto } from './sii';
 
 const CADA_MS = 30_000;
 
@@ -9,12 +12,19 @@ export function opcionesBoleta(): { carpeta: string; clave: string } | null {
   return carpeta ? { carpeta, clave } : null;
 }
 
+export function crearConector(): (emision: Emision) => Sii {
+  const ensayo = siiDeEnsayo();
+  const sesiones = createMemoryTokenCache();
+  return ({ config, certificado }) =>
+    config.sii ? siiDirecto({ direccion: config.sii, certificado, rutEmpresa: config.emisor.rut, sesiones }) : ensayo;
+}
+
 // Corre aparte de la venta: si algo falla aquí, se sigue vendiendo igual.
 export function programarBoletas(): boolean {
   const opciones = opcionesBoleta();
   if (!opciones) return false;
 
-  const sii = siiDeEnsayo();
+  const conectar = crearConector();
   let ocupado = false;
   let error: string | null = null;
   const vuelta = async () => {
@@ -22,7 +32,7 @@ export function programarBoletas(): boolean {
     if (ocupado) return;
     ocupado = true;
     try {
-      await procesarBoletas({ ...opciones, sii });
+      await procesarBoletas({ ...opciones, conectar });
       if (error) console.log(`${new Date().toISOString()} Las boletas se volvieron a emitir`);
       error = null;
     } catch (err) {
