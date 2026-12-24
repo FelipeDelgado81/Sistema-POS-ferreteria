@@ -9,26 +9,29 @@ import { useAuth } from '@/hooks/useAuth';
 import { CAJA_KEY } from '@/hooks/queries/useCajaQuery';
 import { CLIENTES_KEY } from '@/hooks/queries/useClientesQuery';
 import { FIADOS_KEY } from '@/hooks/queries/useFiadosQuery';
+import { COTIZACIONES_KEY } from '@/hooks/queries/useCotizacionesQuery';
 import { VENTAS_KEY } from '@/hooks/queries/useVentasQuery';
 import { UNIDADES, cantidadEscrita, formatearCantidad, redondearCantidad } from '@/lib/cantidades';
 import { clp, montoDescuento, redondearEfectivo, totalLinea } from '@/lib/montos';
 import { buscarPorCodigo, filtrarProductos } from './buscarProductos';
+import { precioDeHoy, precioEnVenta } from './carritoCotizado';
+import AvisoCotizacion from './components/AvisoCotizacion';
 import CantidadInput from './components/CantidadInput';
+import CotizacionModal from './components/CotizacionModal';
 import DescuentoModal from './components/DescuentoModal';
 import EfectivoModal from './components/EfectivoModal';
 import FiadoModal from './components/FiadoModal';
 import MixtoModal from './components/MixtoModal';
 import TransferenciaModal from './components/TransferenciaModal';
+import { useCarrito } from './hooks/useCarrito';
 import { createVenta } from '@/services/ventasService';
-import type { Cliente, Producto, CartItem, MedioPago, Descuento } from '@/types';
+import type { Cliente, Producto, CartItem, MedioPago } from '@/types';
 
 // Dibujar miles de botones haría lenta la pantalla en cada tecla.
 const MAX_VISIBLES = 60;
 
 // Lleva más de lo que figura y nadie ha dicho que el producto está.
 const faltaConfirmar = (item: CartItem) => item.quantity > item.stock && !item.sinStock;
-
-const SIN_DESCUENTO: Descuento = { tipo: 'none', valor: 0 };
 
 export default function POS() {
   const qc = useQueryClient();
@@ -38,7 +41,9 @@ export default function POS() {
   const activos = allProductos.filter((p) => p.active);
   const productos = [...activos.filter((p) => p.stock > 0), ...activos.filter((p) => p.stock <= 0)];
 
-  const [cartItems, setCart] = useState<CartItem[]>([]);
+  const {
+    items: cartItems, setItems: setCart, priceType, setPriceType, descuento, setDescuento, cotizacion, soltarCotizacion,
+  } = useCarrito();
   // Los precios del carrito siguen a los productos cuando estos se actualizan.
   const cart = cartItems.map((item) => ({
     ...(allProductos.find((p) => p.id === item.id) ?? item),
@@ -47,11 +52,9 @@ export default function POS() {
   }));
   const [searchTerm, setSearchTerm] = useState('');
   const encontrados = filtrarProductos(productos, searchTerm);
-  const [priceType, setPriceType] = useState<'retail' | 'wholesale'>('retail');
-  const [descuento, setDescuento] = useState<Descuento>(SIN_DESCUENTO);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [modal, setModal] = useState<'efectivo' | 'mixto' | 'transferencia' | 'fiado' | 'descuento' | null>(null);
+  const [modal, setModal] = useState<'efectivo' | 'mixto' | 'transferencia' | 'fiado' | 'descuento' | 'cotizacion' | null>(null);
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [processing, setProcessing] = useState(false);
@@ -94,11 +97,7 @@ export default function POS() {
     else setCart((prev) => [...prev, { ...product, quantity: cantidad }]);
   };
 
-  const removeFromCart = (id: string) => {
-    setCart((prev) => prev.filter((item) => item.id !== id));
-    // El descuento era para este cliente: no pasa a la venta que sigue.
-    if (cartItems.length === 1) setDescuento(SIN_DESCUENTO);
-  };
+  const removeFromCart = (id: string) => setCart((prev) => prev.filter((item) => item.id !== id));
 
   const confirmarSinStock = (id: string) =>
     setCart((prev) => prev.map((item) => (item.id === id ? { ...item, sinStock: true } : item)));
@@ -106,13 +105,15 @@ export default function POS() {
   const updateQuantity = (id: string, quantity: number) =>
     setCart((prev) => prev.map((item) => (item.id === id ? { ...item, quantity } : item)));
 
-  const precioDe = (p: Producto) => (priceType === 'retail' ? p.priceRetail : p.priceWholesale);
+  const precioDe = (p: Producto) => precioEnVenta(p, priceType, cotizacion);
 
   const subtotal = cart.reduce((sum, item) => sum + totalLinea(item.quantity, precioDe(item)), 0);
-  const sePuedeCobrar = cart.length > 0 && !processing && cart.every((item) => cantidadEscrita(item) && !faltaConfirmar(item) && precioDe(item) > 0);
+  const completo = cart.length > 0 && !processing && cart.every((item) => cantidadEscrita(item) && precioDe(item) > 0);
+  const sePuedeCobrar = completo && !cart.some(faltaConfirmar);
 
   const discountAmount = montoDescuento(subtotal, descuento.tipo, descuento.valor);
   const total = subtotal - discountAmount;
+  const tipoPrecio = priceType === 'retail' ? 'minorista' : 'mayorista';
 
   const processSale = async (
     medioPago: MedioPago,
@@ -129,16 +130,16 @@ export default function POS() {
       await createVenta({
         items,
         medioPago,
-        tipoPrecio: priceType === 'retail' ? 'minorista' : 'mayorista',
+        tipoPrecio,
         totalEsperado: total,
         descuentoTipo: descuento.tipo,
         descuentoValor: descuento.valor,
         ...pago,
-        clienteId: cliente?.id,
+        clienteId: cliente?.id ?? cotizacion?.clienteId ?? undefined,
+        cotizacionId: cotizacion?.id,
       });
 
-      setCart([]);
-      setDescuento(SIN_DESCUENTO);
+      setCart(() => []);
       setModal(null);
       // Lo que pagó el cliente: solo se redondea la parte en efectivo.
       const tarjeta = pago.montoTarjeta ?? 0;
@@ -156,7 +157,7 @@ export default function POS() {
       setTimeout(() => setErrorMessage(''), 4000);
     } finally {
       // También al fallar: pudo cambiar el precio o el stock.
-      for (const queryKey of [PRODUCTOS_KEY, VENTAS_KEY, CAJA_KEY, CLIENTES_KEY, FIADOS_KEY]) {
+      for (const queryKey of [PRODUCTOS_KEY, VENTAS_KEY, CAJA_KEY, CLIENTES_KEY, FIADOS_KEY, COTIZACIONES_KEY]) {
         qc.invalidateQueries({ queryKey });
       }
       setProcessing(false);
@@ -274,6 +275,8 @@ export default function POS() {
           )}
         </div>
 
+        {cotizacion && <AvisoCotizacion cotizacion={cotizacion} onSoltar={soltarCotizacion} />}
+
         <div className="flex-1 overflow-y-auto p-4">
           {cart.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-slate-400 gap-4">
@@ -284,6 +287,8 @@ export default function POS() {
             <div className="space-y-3">
               {cart.map((item) => {
                 const itemPrice = precioDe(item);
+                const hoy = precioDeHoy(item, priceType);
+                const cotizado = cotizacion?.priceType === priceType ? cotizacion.precios[item.id] : undefined;
                 return (
                   <div key={item.id} className="flex gap-3 p-3 border border-slate-100 rounded-lg bg-slate-50/50">
                     <div className="flex-1 min-w-0">
@@ -292,6 +297,11 @@ export default function POS() {
                         ${itemPrice.toLocaleString('es-CL')}
                         {item.unidad !== 'unidad' && ` por ${UNIDADES[item.unidad].nombre.toLowerCase()}`}
                       </div>
+                      {cotizado !== undefined && cotizado !== hoy && (
+                        <p className="text-amber-700 text-xs mt-0.5">
+                          {itemPrice === cotizado ? `Precio cotizado. Hoy vale ${clp(hoy)}` : `Se cotizó a ${clp(cotizado)}`}
+                        </p>
+                      )}
                       {item.quantity !== 1 && (
                         <div className="text-slate-500 text-xs mt-0.5">
                           Total: ${totalLinea(item.quantity, itemPrice).toLocaleString('es-CL')}
@@ -413,7 +423,12 @@ export default function POS() {
                 Descuento
               </button>
             )}
-            <button className="flex-1 flex items-center justify-center gap-2 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-medium transition-colors">
+            <button
+              onClick={() => setModal('cotizacion')}
+              disabled={!completo || cotizacion !== null}
+              title={cotizacion ? 'Este carrito ya viene de una cotización' : 'Guardar el carrito como cotización'}
+              className="flex-1 flex items-center justify-center gap-2 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
               <Printer className="w-4 h-4" />
               Cotización
             </button>
@@ -463,6 +478,20 @@ export default function POS() {
             setDescuento(nuevo);
             setModal(null);
           }}
+        />
+      )}
+
+      {modal === 'cotizacion' && (
+        <CotizacionModal
+          carrito={{
+            items: cart.map((item) => ({ productoId: item.id, cantidad: item.quantity })),
+            tipoPrecio,
+            totalEsperado: total,
+            descuentoTipo: descuento.tipo,
+            descuentoValor: descuento.valor,
+          }}
+          onClose={() => setModal(null)}
+          onGuardada={() => setCart(() => [])}
         />
       )}
 

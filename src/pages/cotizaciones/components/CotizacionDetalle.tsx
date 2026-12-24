@@ -1,9 +1,16 @@
+import { useState } from 'react';
 import { ShoppingCart } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import Modal from '@/components/shared/Modal';
 import { useCotizacion } from '@/hooks/queries/useCotizacionesQuery';
+import { PRODUCTOS_KEY } from '@/hooks/queries/useProductosQuery';
 import { formatearCantidad } from '@/lib/cantidades';
 import { extractError } from '@/lib/errores';
 import { clp } from '@/lib/montos';
+import { carritoDeCotizacion } from '@/pages/ventas/carritoCotizado';
+import { useCarrito } from '@/pages/ventas/hooks/useCarrito';
+import { getProductos } from '@/services/productosService';
 import type { Cotizacion } from '@/types';
 import { dia, fechaCorta } from '../formato';
 import BotonesPapel from './BotonesPapel';
@@ -19,6 +26,25 @@ function explicarEstado({ estado, vence, descuentoMonto }: Cotizacion): string {
 
 export default function CotizacionDetalle({ id, onClose }: { id: string; onClose: () => void }) {
   const { data: c, error } = useCotizacion(id);
+  const { items: enCarrito, reemplazar } = useCarrito();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [cargando, setCargando] = useState(false);
+  const [errorVenta, setErrorVenta] = useState('');
+
+  const pasarAVenta = async (cotizacion: Cotizacion) => {
+    setCargando(true);
+    setErrorVenta('');
+    try {
+      // Los productos se piden de nuevo, para comparar con los precios de hoy.
+      const productos = await qc.fetchQuery({ queryKey: PRODUCTOS_KEY, queryFn: getProductos, staleTime: 0 });
+      reemplazar(carritoDeCotizacion(cotizacion, productos));
+      navigate('/ventas');
+    } catch (err) {
+      setErrorVenta(extractError(err));
+      setCargando(false);
+    }
+  };
 
   return (
     <Modal isOpen onClose={onClose} title={c ? `Cotización N° ${c.numero}` : 'Cotización'}>
@@ -92,13 +118,25 @@ export default function CotizacionDetalle({ id, onClose }: { id: string; onClose
 
           <BotonesPapel cotizacion={c} />
           {c.estado !== 'vendida' && (
-            <button
-              onClick={onClose}
-              className="w-full py-3 bg-orange-600 hover:bg-orange-700 text-white font-medium rounded-lg transition-colors flex justify-center items-center gap-2"
-            >
-              <ShoppingCart className="w-5 h-5" />
-              Pasar a venta
-            </button>
+            <div className="space-y-2">
+              {enCarrito.length > 0 && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-amber-800">
+                  El carrito tiene {enCarrito.length} {enCarrito.length === 1 ? 'producto' : 'productos'} de una venta a medias:
+                  se cambian por los de esta cotización.
+                </p>
+              )}
+              {errorVenta && (
+                <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-rose-700">{errorVenta}</p>
+              )}
+              <button
+                onClick={() => pasarAVenta(c)}
+                disabled={cargando || c.items.every((it) => it.precioHoy === null)}
+                className="w-full py-3 bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white font-medium rounded-lg transition-colors flex justify-center items-center gap-2"
+              >
+                <ShoppingCart className="w-5 h-5" />
+                {enCarrito.length > 0 ? 'Reemplazar el carrito' : 'Pasar a venta'}
+              </button>
+            </div>
           )}
         </div>
       )}
