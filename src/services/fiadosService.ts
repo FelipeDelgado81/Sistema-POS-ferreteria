@@ -21,3 +21,8 @@ export const corregirAbono = async (pagoId: string, payload: CorregirAbonoForm):
   const { data } = await api.post<{ pagoId: string | null }>(`/fiados/abonos/${pagoId}/corregir`, payload);
   return data;
 };
+
+export const getFiadosPendientes = async (): Promise<Fiado[]> => {
+  const { data } = await api.get<Fiado[]>('/fiados', { params: { estado: 'pendiente' } });
+  return data;
+};

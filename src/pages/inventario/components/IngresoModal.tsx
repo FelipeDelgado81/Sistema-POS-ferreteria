@@ -42,17 +42,19 @@ function mensajeError(err: unknown): string {
 
 interface IngresoModalProps {
   // El producto desde el que se abrió, si lo hay.
-  producto: Producto | null;
+  producto?: Producto | null;
+  // El proveedor desde el que se abrió, si lo hay.
+  proveedorInicial?: string;
   productos: Producto[];
   onClose: () => void;
 }
 
 // Se monta al abrirlo, así cada factura parte con el formulario limpio.
-export default function IngresoModal({ producto, productos, onClose }: IngresoModalProps) {
+export default function IngresoModal({ producto = null, proveedorInicial = '', productos, onClose }: IngresoModalProps) {
   const { data: proveedores = [], status: proveedoresEstado } = useProveedoresQuery();
   const crear = useCreateIngreso();
 
-  const [proveedorId, setProveedorId] = useState(producto?.proveedorId ?? '');
+  const [proveedorId, setProveedorId] = useState(producto?.proveedorId ?? proveedorInicial);
   const [numeroDocumento, setNumeroDocumento] = useState('');
   const [fecha, setFecha] = useState(fechaDeHoy);
   const [notas, setNotas] = useState('');

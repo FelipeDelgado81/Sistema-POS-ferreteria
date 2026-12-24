@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
-import { Search, Plus, Truck, AlertTriangle, FileText, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { useState } from 'react';
+import { Search, Plus, AlertCircle, Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import type { ProveedorForm } from '@/types';
 import { useProveedoresQuery, useCreateProveedor } from '@/hooks/queries/useProveedoresQuery';
+import { useProductosQuery } from '@/hooks/queries/useProductosQuery';
 import Modal from '@/components/shared/Modal';
+import IngresoModal from '@/pages/inventario/components/IngresoModal';
 
 const emptyForm: ProveedorForm = {
   razonSocial: '',
@@ -17,6 +19,9 @@ export default function Proveedores() {
   const { esAdmin } = useAuth();
   const { data: proveedores = [], isLoading, error } = useProveedoresQuery();
   const createMutation = useCreateProveedor();
+
+  const { data: productos = [] } = useProductosQuery();
+  const [proveedorFactura, setProveedorFactura] = useState<string | null>(null);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -54,13 +59,9 @@ export default function Proveedores() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Proveedores</h1>
-          <p className="text-slate-500">Gestiona tus distribuidores y órdenes de compra</p>
+          <p className="text-slate-500">Tus proveedores y el ingreso de sus facturas</p>
         </div>
         <div className="flex gap-2 w-full sm:w-auto">
-          <button className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg font-medium transition-colors">
-            <FileText className="w-4 h-4" />
-            Exportar
-          </button>
           {esAdmin && (
             <button
               onClick={handleOpenModal}
@@ -70,36 +71,6 @@ export default function Proveedores() {
               Nuevo Proveedor
             </button>
           )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center shrink-0">
-            <Truck className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-sm text-slate-500 font-medium">Total Proveedores</p>
-            <p className="text-2xl font-bold text-slate-800">{isLoading ? '…' : proveedores.length}</p>
-          </div>
-        </div>
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center shrink-0">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-sm text-slate-500 font-medium">Deuda Total</p>
-            <p className="text-2xl font-bold text-slate-800">—</p>
-          </div>
-        </div>
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-sm text-slate-500 font-medium">Facturas Pagadas Este Mes</p>
-            <p className="text-2xl font-bold text-slate-800">—</p>
-          </div>
         </div>
       </div>
 
@@ -151,9 +122,14 @@ export default function Proveedores() {
                       <td className="px-6 py-4">{proveedor.telefono || '—'}</td>
                       <td className="px-6 py-4">{proveedor.email || '—'}</td>
                       <td className="px-6 py-4 text-right">
-                        <button className="text-orange-600 hover:text-orange-800 font-medium text-sm transition-colors">
-                          Ingresar Factura
-                        </button>
+                        {esAdmin && (
+                          <button
+                            onClick={() => setProveedorFactura(proveedor.id)}
+                            className="text-orange-600 hover:text-orange-800 font-medium text-sm transition-colors"
+                          >
+                            Ingresar factura
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -163,6 +139,14 @@ export default function Proveedores() {
           </div>
         )}
       </div>
+
+      {proveedorFactura && (
+        <IngresoModal
+          proveedorInicial={proveedorFactura}
+          productos={productos}
+          onClose={() => setProveedorFactura(null)}
+        />
+      )}
 
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Nuevo Proveedor">
         <form onSubmit={handleSave} className="space-y-4">

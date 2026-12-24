@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { Search, UserPlus, CreditCard, AlertCircle, FileText, Loader2 } from 'lucide-react';
 import { extractError } from '@/lib/errores';
 import { cn } from '@/lib/utils';
 import type { ClienteForm } from '@/types';
 import type { Cliente } from '@/types';
+import { getFiadosPendientes } from '@/services/fiadosService';
 import { useClientesQuery, useCreateCliente } from '@/hooks/queries/useClientesQuery';
 import Modal from '@/components/shared/Modal';
 import FiadoDetalleModal from './components/FiadoDetalleModal';
+import { resumirDeudas } from './resumirDeudas';
 
 const emptyForm: ClienteForm = {
   razonSocial: '',
@@ -34,6 +37,13 @@ export default function Clientes() {
 
   const totalDeuda = clientes.reduce((sum, c) => sum + c.deuda, 0);
   const conDeuda = clientes.filter((c) => c.deuda > 0).length;
+
+  const reporte = useMutation({
+    mutationFn: async () => {
+      const [fiados, { descargarDeudasPDF }] = await Promise.all([getFiadosPendientes(), import('./deudasPdf')]);
+      await descargarDeudasPDF(resumirDeudas(clientes, fiados));
+    },
+  });
 
   const handleOpenModal = () => {
     setFormData(emptyForm);
@@ -63,9 +73,13 @@ export default function Clientes() {
           <p className="text-slate-500">Administra tus clientes, créditos y cuentas por cobrar</p>
         </div>
         <div className="flex gap-2 w-full sm:w-auto">
-          <button className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg font-medium transition-colors">
+          <button
+            onClick={() => reporte.mutate()}
+            disabled={conDeuda === 0 || reporte.isPending}
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
             <FileText className="w-4 h-4" />
-            Reporte Deudas
+            {reporte.isPending ? 'Generando…' : 'Reporte de deudas'}
           </button>
           <button
             onClick={handleOpenModal}
@@ -76,6 +90,12 @@ export default function Clientes() {
           </button>
         </div>
       </div>
+
+      {reporte.error && (
+        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
+          No se pudo generar el reporte: {extractError(reporte.error)}
+        </p>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">

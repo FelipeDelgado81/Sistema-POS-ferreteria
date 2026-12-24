@@ -149,9 +149,6 @@ export default function Dashboard() {
               </ul>
             )}
           </div>
-          <button className="mt-4 w-full py-2 text-sm font-medium text-orange-600 bg-orange-50 hover:bg-orange-100 rounded-lg transition-colors">
-            Ver reporte completo
-          </button>
         </div>
       </div>
     </div>

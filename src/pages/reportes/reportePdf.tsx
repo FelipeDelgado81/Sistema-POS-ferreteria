@@ -1,52 +1,6 @@
-import { Document, Page, View, Text, StyleSheet, pdf } from '@react-pdf/renderer';
+import { Document, Page, View, Text } from '@react-pdf/renderer';
+import { descargarPdf, styles } from '@/lib/pdf';
 import type { ReporteData } from '@/types';
-
-const ASR_BLUE = '#0057B8';
-
-const styles = StyleSheet.create({
-  page: { padding: 40, fontSize: 10, color: '#1e293b', fontFamily: 'Helvetica' },
-  header: { marginBottom: 24, borderBottom: `2 solid ${ASR_BLUE}`, paddingBottom: 12 },
-  title: { fontSize: 18, fontFamily: 'Helvetica-Bold', color: ASR_BLUE },
-  subtitle: { fontSize: 10, color: '#64748b', marginTop: 4 },
-  sectionTitle: { fontSize: 12, fontFamily: 'Helvetica-Bold', marginTop: 20, marginBottom: 8 },
-  metricsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  metricCard: {
-    width: '47%',
-    border: '1 solid #e2e8f0',
-    borderRadius: 6,
-    padding: 12,
-  },
-  metricLabel: { fontSize: 9, color: '#64748b' },
-  metricValue: { fontSize: 14, fontFamily: 'Helvetica-Bold', marginTop: 4 },
-  tableHeader: {
-    flexDirection: 'row',
-    backgroundColor: '#f1f5f9',
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-    fontFamily: 'Helvetica-Bold',
-    fontSize: 9,
-  },
-  tableRow: {
-    flexDirection: 'row',
-    paddingVertical: 5,
-    paddingHorizontal: 8,
-    borderBottom: '1 solid #f1f5f9',
-  },
-  cellLeft: { flex: 1 },
-  cellRight: { width: 120, textAlign: 'right' },
-  cellMid: { width: 60, textAlign: 'right' },
-  footer: {
-    position: 'absolute',
-    bottom: 24,
-    left: 40,
-    right: 40,
-    fontSize: 8,
-    color: '#94a3b8',
-    textAlign: 'center',
-    borderTop: '1 solid #e2e8f0',
-    paddingTop: 8,
-  },
-});
 
 const formatCLP = (value: number) => `$${Math.round(value).toLocaleString('es-CL')}`;
 
@@ -133,16 +87,8 @@ function ReporteDoc({ data, periodoLabel, generadoEl }: ReporteDocProps) {
 
 export async function descargarReportePDF(data: ReporteData, periodoLabel: string): Promise<void> {
   const generadoEl = new Date().toLocaleString('es-CL', { timeZone: 'America/Santiago' });
-  const blob = await pdf(
+  await descargarPdf(
     <ReporteDoc data={data} periodoLabel={periodoLabel} generadoEl={generadoEl} />,
-  ).toBlob();
-
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `reporte-${periodoLabel.toLowerCase().replace(/\s+/g, '-')}.pdf`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+    `reporte-${periodoLabel.toLowerCase().replace(/\s+/g, '-')}.pdf`,
+  );
 }
