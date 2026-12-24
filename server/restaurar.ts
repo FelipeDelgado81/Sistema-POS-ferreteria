@@ -36,6 +36,7 @@ try {
 
   const { previo } = await restaurar({ url, archivo });
   console.log(`Datos restaurados. Los que había antes quedaron en ${previo}`);
+  console.log('También volvieron los usuarios y contraseñas de ese día: revísalos en la pantalla Usuarios.');
 } catch (err) {
   console.error((err as Error).message);
   process.exit(1);

@@ -16,6 +16,16 @@ describe('api handlers', () => {
     expect(res.body.timestamp).toEqual(expect.any(String));
   });
 
+  it.each(['pagina-ajena.cl', 'pagina-ajena.cl:3001'])('no atiende a una página que se hace pasar por el sistema: %s', async (host) => {
+    const res = await request(app).get('/api/health').set('Host', host);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe('Entra desde http://127.0.0.1:3001');
+  });
+
+  it.each(['127.0.0.1:3001', 'localhost:5173'])('atiende en %s', async (host) => {
+    expect((await request(app).get('/api/health').set('Host', host)).status).toBe(200);
+  });
+
   it('GET /api/health rechaza metodos no permitidos', async () => {
     const res = await request(app).post('/api/health');
 

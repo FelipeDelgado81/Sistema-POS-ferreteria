@@ -24,7 +24,6 @@ const publicar = (secretos = { CLAVE_DUENO: CLAVE, CLAVE_ENVIO: 'clave-del-compu
       storage: {
         get: async (k: string) => guardado.get(k) as never,
         put: async (k: string, v: unknown) => void guardado.set(k, v),
-        delete: async (k: string) => guardado.delete(k),
       },
     },
     secretos,
@@ -62,11 +61,23 @@ it('con la clave muestra las cifras y la hora en que llegaron', async () => {
   }
 });
 
-it('rechaza una clave mala y bloquea después de 10 intentos, también la buena', async () => {
-  for (let i = 0; i < 10; i++) expect((await entrar('mala')).status).toBe(401);
-  expect((await entrar()).status).toBe(429);
-  vi.setSystemTime(new Date('2026-12-23T18:21:00Z'));
+it('rechaza una clave mala, sin dejar afuera al dueño por muchos intentos ajenos', async () => {
+  for (let i = 0; i < 30; i++) expect((await entrar('mala')).status).toBe(401);
   expect((await entrar()).status).toBe(303);
+});
+
+it('deja de leer un ingreso enorme', async () => {
+  let leidos = 0;
+  const body = new ReadableStream({
+    pull(c) {
+      leidos += 1;
+      if (leidos > 1000) c.close();
+      else c.enqueue(new Uint8Array(1000));
+    },
+  });
+  const res = await pedir('/entrar', { method: 'POST', body, duplex: 'half' } as RequestInit);
+  expect(res.status).toBe(413);
+  expect(leidos).toBeLessThan(10);
 });
 
 it('no acepta una entrada vencida ni inventada', async () => {

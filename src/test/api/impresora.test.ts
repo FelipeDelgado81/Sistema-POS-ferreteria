@@ -85,6 +85,14 @@ describe('con impresora', () => {
     expect(enviado()).toEqual([ABRIR_CAJON]);
   });
 
+  it('volver a imprimir una venta de hace rato no abre el cajón', async () => {
+    const id = await vender();
+    await base.filas("update ventas set fecha = now() - interval '11 minutes'");
+    expect((await llamar('post', `/ventas/${id}`)).status).toBe(200);
+    expect(enviado()[0].includes('Martillo')).toBe(true);
+    expect(enviado()[0].includes(ABRIR_CAJON)).toBe(false);
+  });
+
   it('una copia dice que lo es y no abre el cajón', async () => {
     await elegir({ alVender: false });
     await llamar('post', `/ventas/${await vender()}`, { copia: true });

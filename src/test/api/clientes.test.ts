@@ -78,6 +78,8 @@ describe('/api/clientes', () => {
   it.each([
     [{ razonSocial: ' ' }, 'La razón social es obligatoria'],
     [{ tipo: 'otro' }, 'El tipo debe ser persona o empresa'],
+    [{ razonSocial: 'x'.repeat(201) }, 'El texto es muy largo: el máximo es de 200 letras'],
+    [{ direccion: 'x'.repeat(201) }, 'El texto es muy largo: el máximo es de 200 letras'],
   ])('rechaza %j', async (cambios, mensaje) => {
     const res = await llamar('post', '/clientes', { ...eva, tipo: 'persona', ...cambios });
     expect(res.status).toBe(400);
@@ -126,6 +128,23 @@ describe('/api/fiados', () => {
     const caja = (await llamar('get', '/caja/actual')).body;
     expect(caja).toMatchObject({ ingresos: 1000, efectivoEsperado: 1000 });
     expect(caja.lineas.at(-1)).toMatchObject({ descripcion: 'Abono fiado - Eva', usuario: 'Ana' });
+  });
+
+  it.each([
+    [{ monto: 100_000_000 }, 'El monto no puede pasar de $99.999.999. Revisa si sobra un cero'],
+    [{ monto: 1, notas: 'x'.repeat(501) }, 'El texto es muy largo: el máximo es de 500 letras'],
+  ])('rechaza un abono exagerado', async (abono: { monto: number; notas?: string }, mensaje) => {
+    const { id } = await crear();
+    const fiadoId = await fiar(id, 1000);
+    for (const [ruta, body] of [
+      [`/fiados/${fiadoId}/abonos`, abono],
+      ['/fiados/abonos', { ...abono, clienteId: id }],
+      ['/fiados/abonos/a1/corregir', { monto: abono.monto, motivo: abono.notas }],
+    ] as const) {
+      const res = await llamar('post', ruta, body);
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe(mensaje);
+    }
   });
 
   it('un abono con transferencia baja la deuda sin sumar efectivo a la caja', async () => {

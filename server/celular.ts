@@ -2,11 +2,10 @@
 // Publica en Cloudflare la página con el resumen para el celular y conecta este
 // computador con ella. Al repetirlo se cambian las claves.
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { direccionPublicada, nuevaClave, ponerVariables } from './lib/celular';
+import { ponerVariables, publicarPagina } from './lib/celular';
 
 const RAIZ = path.resolve(import.meta.dirname, '..');
 const ENV = path.join(RAIZ, '.env.local');
@@ -32,18 +31,7 @@ function wrangler(args: string[], entrada?: string) {
 try {
   const env = readFileSync(ENV, 'utf8');
 
-  console.log('1 de 3. Se abrirá el navegador para entrar a tu cuenta de Cloudflare.');
-  wrangler(['login']);
-
-  console.log('\n2 de 3. Publicando la página.');
-  wrangler(['deploy']);
-  const direccion = direccionPublicada(readFileSync(salida, 'utf8'));
-
-  console.log('\n3 de 3. Guardando las claves.');
-  const claveDueno = nuevaClave();
-  const claveEnvio = randomBytes(32).toString('hex');
-  wrangler(['secret', 'put', 'CLAVE_DUENO'], claveDueno);
-  wrangler(['secret', 'put', 'CLAVE_ENVIO'], claveEnvio);
+  const { direccion, claveDueno, claveEnvio } = publicarPagina(wrangler, () => readFileSync(salida, 'utf8'));
   writeFileSync(ENV, ponerVariables(env, { RESUMEN_URL: direccion, RESUMEN_CLAVE: claveEnvio }));
 
   console.log(`

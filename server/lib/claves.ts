@@ -7,6 +7,7 @@ const R = 8;
 const P = 3;
 
 export const LARGO_MINIMO = 8;
+export const LARGO_MAXIMO = 200;
 
 function derivar(clave: string, sal: Buffer, largo: number, { N, r, p }: ScryptOptions): Promise<Buffer> {
   return new Promise((resolve, reject) => {

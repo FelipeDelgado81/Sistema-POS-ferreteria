@@ -7,7 +7,6 @@ import type { ResumenCelular } from '../server/lib/resumen';
 interface Almacen {
   get<T>(clave: string): Promise<T | undefined>;
   put(clave: string, valor: unknown): Promise<void>;
-  delete(clave: string): Promise<boolean>;
 }
 
 interface Secretos {
@@ -22,16 +21,10 @@ interface Env extends Secretos {
   };
 }
 
-interface Fallos {
-  cantidad: number;
-  desde: number;
-}
-
 const MINUTO = 60 * 1000;
 const DURACION = 90 * 24 * 60 * MINUTO;
-const MAX_FALLOS = 10;
-const BLOQUEO = 15 * MINUTO;
 const MAX_BYTES = 20_000;
+const MAX_INGRESO = 1000;
 
 async function firmar(texto: string, clave: string): Promise<string> {
   const codificar = (t: string) => new TextEncoder().encode(t);
@@ -150,7 +143,26 @@ function mostrar(r: ResumenCelular, ahora: number): Response {
   );
 }
 
-// Un solo objeto guarda el último resumen y cuenta los intentos fallidos.
+// Deja de leer apenas se pasa del máximo, y ahí responde null.
+async function leerHasta(req: Request, maximo: number): Promise<string | null> {
+  const lector = req.body?.getReader();
+  const decodificador = new TextDecoder();
+  let texto = '';
+  let bytes = 0;
+  while (lector) {
+    const { done, value } = await lector.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > maximo) {
+      await lector.cancel();
+      return null;
+    }
+    texto += decodificador.decode(value, { stream: true });
+  }
+  return texto + decodificador.decode();
+}
+
+// Un solo objeto guarda el último resumen.
 export class Resumen {
   private almacen: Almacen;
   private env: Secretos;
@@ -195,18 +207,14 @@ export class Resumen {
   }
 
   private async entrar(req: Request, dueno: string, secreto: string): Promise<Response> {
-    const clave = new URLSearchParams((await req.text()).slice(0, 1000)).get('clave')?.trim() ?? '';
-    const ahora = Date.now();
-    const guardado = await this.almacen.get<Fallos>('fallos');
-    const fallos = guardado && ahora - guardado.desde < BLOQUEO ? guardado : { cantidad: 0, desde: ahora };
-    if (fallos.cantidad >= MAX_FALLOS) return ingreso('Demasiados intentos. Espera 15 minutos.', 429);
-
-    // Se anota antes de comparar, para que muchos intentos a la vez no se salten la cuenta.
-    await this.almacen.put('fallos', { cantidad: fallos.cantidad + 1, desde: ahora });
+    const texto = await leerHasta(req, MAX_INGRESO);
+    if (texto === null) return ingreso('La clave no es correcta.', 413);
+    // Sin contar los intentos: la clave la crea el sistema con 16 letras al azar, imposible de
+    // adivinar, y con un tope cualquiera podría dejar afuera al dueño.
+    const clave = new URLSearchParams(texto).get('clave')?.trim() ?? '';
     if (!(await iguales(clave, dueno, secreto))) return ingreso('La clave no es correcta.', 401);
 
-    await this.almacen.delete('fallos');
-    const vence = String(ahora + DURACION);
+    const vence = String(Date.now() + DURACION);
     return new Response(null, {
       status: 303,
       headers: {

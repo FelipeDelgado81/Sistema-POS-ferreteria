@@ -23,6 +23,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "server", "api", "celular"],
+  "include": ["src", "server", "celular"],
   "exclude": ["node_modules", "dist"]
 }

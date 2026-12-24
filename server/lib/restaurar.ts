@@ -42,6 +42,8 @@ export async function restaurar({ url, archivo, carpeta = CARPETA, migraciones }
   await base.connect();
   try {
     const aplicadas = await actualizarEsquema(base, migraciones);
+    // Las que estaban abiertas el día del respaldo no deben volver a servir.
+    await base.query('delete from sesiones');
     return { previo, migraciones: aplicadas };
   } finally {
     await base.end();

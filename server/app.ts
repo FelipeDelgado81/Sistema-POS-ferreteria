@@ -1,6 +1,6 @@
 import path from 'node:path';
 import express, { type Express, type RequestHandler } from 'express';
-import { errorHandler } from './lib/http';
+import { createHttpError, errorHandler } from './lib/http';
 import healthRouter from './routes/health';
 import sesionRouter from './routes/sesion';
 import usuariosRouter from './routes/usuarios';
@@ -24,16 +24,26 @@ const noEncontrado: RequestHandler = (_req, res) => {
   res.status(404).json({ error: 'Ruta no encontrada' });
 };
 
+// Una página de internet puede apuntar su propia dirección a este computador. El navegador le
+// daría acceso al sistema como si fuera parte de ella, pero la delata el nombre con que llega.
+const soloEsteComputador: RequestHandler = (req, _res, next) => {
+  const propio = ['127.0.0.1', 'localhost'].includes(req.hostname);
+  next(propio ? undefined : createHttpError(403, 'Entra desde http://127.0.0.1:3001'));
+};
+
 // La web compilada con `npm run build`. En desarrollo la entrega Vite.
 const WEB = path.resolve(import.meta.dirname, '../dist');
 
 export function createApp(web = WEB): Express {
   const app = express();
 
+  app.use(soloEsteComputador);
+  // El ingreso va antes y con su propio límite: es lo único que lee datos de quien no ha entrado.
+  app.use('/api/sesion', express.json({ limit: '10kb' }), sesionRouter);
+  // El límite es alto por la importación de productos.
   app.use(express.json({ limit: '10mb' }));
 
   app.use('/api/health', healthRouter);
-  app.use('/api/sesion', sesionRouter);
   app.use('/api/usuarios', usuariosRouter);
   app.use('/api/categorias', categoriasRouter);
   app.use('/api/productos', productosRouter);

@@ -144,6 +144,10 @@ router.post(
   }),
 );
 
+// Alcanza para reintentar si la impresora no respondió. Después, el cajón se abre desde Caja, que
+// anota quién fue.
+const CAJON_MS = 10 * 60 * 1000;
+
 // Al terminar una venta, o después con `copia`. Va aparte de la venta: si la impresora falla,
 // la venta ya quedó guardada.
 router.post(
@@ -157,9 +161,10 @@ router.post(
     }
     const nombre = exigirNombre(impresora);
     const venta = await buscarVenta(req.params.id);
+    const reciente = Date.now() - new Date(venta.fecha).getTime() < CAJON_MS;
     const partes = [
       // Primero el cajón, para no esperar el papel antes de dar el vuelto.
-      ...(!copia && impresora.cajon && venta.pagoEfectivo > 0 ? [ABRIR_CAJON] : []),
+      ...(!copia && reciente && impresora.cajon && venta.pagoEfectivo > 0 ? [ABRIR_CAJON] : []),
       ...(copia || impresora.alVender ? [aEscPos(crearTicket(venta, impresora, { copia }), impresora)] : []),
     ];
     if (partes.length > 0) await enviar(nombre, Buffer.concat(partes));

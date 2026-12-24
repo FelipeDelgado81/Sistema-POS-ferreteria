@@ -71,6 +71,18 @@ describe.skipIf(!PRUEBA_PG)('respaldo y restauración con PostgreSQL real', () =
     expect(await proveedores()).toEqual(['cambiado']);
   });
 
+  it('no revive las sesiones que estaban abiertas ese día', async () => {
+    await consultar(`
+      insert into usuarios (usuario, nombre, rol, password_hash) values ('ana', 'Ana', 'admin', 'x');
+      insert into sesiones (token_hash, usuario_id, expira) select 'x', id, 'infinity' from usuarios;
+    `);
+    const { archivo } = await respaldar({ url, carpeta });
+    await consultar('delete from sesiones');
+    await restaurar({ url, archivo, carpeta });
+    expect(await consultar('select usuario from usuarios')).toEqual([{ usuario: 'ana' }]);
+    expect(await consultar('select 1 from sesiones')).toEqual([]);
+  });
+
   it('sirve en una base recién instalada, y después se puede volver a respaldar', async () => {
     const { archivo } = await respaldar({ url, carpeta });
     await admin.query(`drop database ${NOMBRE}`);

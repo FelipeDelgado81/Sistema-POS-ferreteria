@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 
 // Sin 0, o, 1, l ni i, que se confunden al copiarla en el teléfono.
 const LETRAS = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -22,4 +22,30 @@ export function direccionPublicada(salida: string): string {
     if (direccion) return direccion;
   }
   throw new Error('Cloudflare no informó la dirección de la página.');
+}
+
+// `wrangler` ejecuta el programa de Cloudflare, y `leerSalida` entrega el archivo que escribe.
+export function publicarPagina(wrangler: (args: string[], entrada?: string) => void, leerSalida: () => string) {
+  try {
+    console.log('1 de 3. Se abrirá el navegador para entrar a tu cuenta de Cloudflare.');
+    wrangler(['login']);
+
+    console.log('\n2 de 3. Publicando la página.');
+    wrangler(['deploy']);
+    const direccion = direccionPublicada(leerSalida());
+
+    console.log('\n3 de 3. Guardando las claves.');
+    const claveDueno = nuevaClave();
+    const claveEnvio = randomBytes(32).toString('hex');
+    wrangler(['secret', 'put', 'CLAVE_DUENO'], claveDueno);
+    wrangler(['secret', 'put', 'CLAVE_ENVIO'], claveEnvio);
+    return { direccion, claveDueno, claveEnvio };
+  } finally {
+    // Que la cuenta de Cloudflare no quede abierta en este Windows.
+    try {
+      wrangler(['logout']);
+    } catch {
+      console.error('No se pudo cerrar la cuenta de Cloudflare en este computador. Vuelve a ejecutar este comando.');
+    }
+  }
 }

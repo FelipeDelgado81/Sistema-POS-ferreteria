@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
 import { consultar, consultarUna } from '../lib/db';
 import { asyncHandler, createHttpError } from '../lib/http';
+import { leerTexto } from '../lib/limites';
 
 const router = Router();
 
@@ -41,8 +42,7 @@ function validateClientePayload(payload: Payload): void {
 // Valores en el orden que usan el insert y el update.
 function valoresCliente(payload: Payload) {
   return [
-    String(payload.razonSocial).trim(),
-    ...['rut', 'direccion', 'email', 'telefono'].map((campo) => String(payload[campo] || '').trim() || null),
+    ...['razonSocial', 'rut', 'direccion', 'email', 'telefono'].map((campo) => leerTexto(payload[campo], 200)),
     String(payload.tipo || 'persona').toLowerCase(),
   ];
 }
@@ -87,8 +87,10 @@ router.get(
   }),
 );
 
+// Un vendedor crea clientes, pero no les cambia el nombre ni el RUT: ahí está anotada su deuda.
 router.put(
   '/:id',
+  requireAdmin,
   asyncHandler(async (req, res) => {
     validateClientePayload(req.body);
 

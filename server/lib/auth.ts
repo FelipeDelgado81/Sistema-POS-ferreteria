@@ -37,14 +37,23 @@ const opcionesCookie = (req: Request) => ({
   path: '/api',
 });
 
-export async function abrirSesion(req: Request, res: Response, usuarioId: string): Promise<void> {
+// `hash` es el de la contraseña que se comprobó. Si la cambiaron mientras tanto, no abre la
+// sesión y responde false: el `for share` espera a que termine ese cambio.
+export async function abrirSesion(req: Request, res: Response, usuarioId: string, hash: string): Promise<boolean> {
   const token = randomBytes(32).toString('base64url');
   await consultar('delete from sesiones where expira < now()');
-  await consultar(
-    'insert into sesiones (token_hash, usuario_id, expira) values ($1, $2, now() + make_interval(hours => $3))',
-    [huella(token), usuarioId, HORAS],
+  const abiertas = await consultar(
+    `insert into sesiones (token_hash, usuario_id, expira)
+     select $1, id, now() + make_interval(hours => $3)
+     from usuarios
+     where id = $2 and password_hash = $4 and activo
+     for share
+     returning 1`,
+    [huella(token), usuarioId, HORAS, hash],
   );
+  if (!abiertas.length) return false;
   res.cookie(COOKIE, token, { ...opcionesCookie(req), maxAge: HORAS * 60 * 60 * 1000 });
+  return true;
 }
 
 export async function cerrarSesion(req: Request, res: Response): Promise<void> {

@@ -6,6 +6,11 @@ import { COOKIE, reiniciar, USUARIO_ID } from './sesionPrueba';
 import { createApp } from '../../../server/app';
 
 vi.mock('pg', () => import('./pgFalso'));
+vi.mock('../../../server/lib/claves', async (original) => {
+  const real = await original<typeof import('../../../server/lib/claves')>();
+  return { ...real, verificarClave: vi.fn(real.verificarClave) };
+});
+import { verificarClave } from '../../../server/lib/claves';
 
 const app = createApp();
 const CLAVE = 'martillo-azul-7';
@@ -18,7 +23,10 @@ const sesion = (cookie: string) => request(app).get('/api/sesion').set('Cookie',
 const crear = (cambios = {}) =>
   comoAdmin('post', '/usuarios', { usuario: 'beto', nombre: 'Beto', rol: 'seller', password: CLAVE, ...cambios });
 
-beforeEach(reiniciar);
+beforeEach(async () => {
+  vi.mocked(verificarClave).mockClear();
+  await reiniciar();
+});
 afterEach(() => vi.useRealTimers());
 afterAll(() => base.db.close());
 
@@ -67,6 +75,30 @@ describe('/api/sesion', () => {
     expect((await entrar('caro', CLAVE)).status).toBe(200);
   });
 
+  it.each([['a'.repeat(101), CLAVE], ['beto', 'a'.repeat(201)]])('rechaza un usuario o una contraseña enormes', async (usuario, password) => {
+    await crear();
+    const res = await entrar(usuario, password);
+    expect(res.status).toBe(401);
+    expect(res.body.error).toBe('Usuario o contraseña incorrectos');
+    expect(verificarClave).not.toHaveBeenCalled();
+  });
+
+  it('no lee un pedido de ingreso enorme', async () => {
+    expect((await entrar('beto', 'a'.repeat(20_000))).status).toBe(413);
+  });
+
+  it('si la contraseña cambia mientras alguien entra con la anterior, no entra', async () => {
+    const { id } = (await crear()).body;
+    vi.mocked(verificarClave).mockImplementationOnce(async () => {
+      await comoAdmin('put', `/usuarios/${id}`, { nombre: 'Beto', rol: 'seller', activo: true, password: 'otra-clave-22' });
+      return true;
+    });
+    const res = await entrar('beto', CLAVE);
+    expect(res.status).toBe(401);
+    expect(res.headers['set-cookie']).toBeUndefined();
+    expect(await base.filas('select 1 from sesiones where usuario_id = $1', [id])).toEqual([]);
+  });
+
   it.each(['', 'sesion=inventada', 'otra=1'])('con la cookie "%s" no se entra', async (cookie) => {
     const res = await sesion(cookie);
     expect(res.status).toBe(401);
@@ -101,6 +133,8 @@ describe('/api/usuarios', () => {
   it.each([
     [{ usuario: 'con espacio' }, 'El usuario no puede estar vacío ni tener espacios'],
     [{ usuario: '' }, 'El usuario no puede estar vacío ni tener espacios'],
+    [{ usuario: 'a'.repeat(101) }, 'El usuario puede tener hasta 100 letras'],
+    [{ password: 'a'.repeat(201) }, 'La contraseña puede tener hasta 200 caracteres'],
     [{ nombre: ' ' }, 'El nombre es obligatorio'],
     [{ rol: 'jefe' }, 'El rol debe ser administrador o vendedor'],
     [{ password: '1234567' }, 'La contraseña debe tener al menos 8 caracteres'],

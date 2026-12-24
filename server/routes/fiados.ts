@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
 import { consultar, consultarUna } from '../lib/db';
 import { asyncHandler, createHttpError } from '../lib/http';
+import { exigirMontoRazonable, leerTexto } from '../lib/limites';
 
 const router = Router();
 
@@ -65,8 +66,6 @@ router.get(
   }),
 );
 
-const textoOpcional = (texto: unknown) => String(texto || '').trim() || null;
-
 function leerMedio(body: Row): string {
   const medioPago = body?.medioPago ?? 'efectivo';
   if (!['efectivo', 'tarjeta', 'transferencia'].includes(medioPago)) {
@@ -80,6 +79,7 @@ function leerAbono(body: Row): [number, string] {
   if (!Number.isFinite(monto) || monto <= 0) {
     throw createHttpError(400, 'El monto del abono debe ser mayor a cero');
   }
+  exigirMontoRazonable(monto);
   return [monto, leerMedio(body)];
 }
 
@@ -91,7 +91,7 @@ router.post(
     const [monto, medioPago] = leerAbono(req.body);
 
     const [{ pagoId }] = await consultar('select registrar_abono_cliente($1, $2, $3, $4, $5) as "pagoId"', [
-      req.body.clienteId, monto, textoOpcional(req.body.notas), req.user?.name, medioPago,
+      req.body.clienteId, monto, leerTexto(req.body.notas), req.user?.name, medioPago,
     ]);
     res.status(201).json({ pagoId });
   }),
@@ -106,9 +106,10 @@ router.post(
     if (typeof monto !== 'number' || !Number.isFinite(monto) || monto < 0) {
       throw createHttpError(400, 'El monto correcto debe ser cero o más');
     }
+    exigirMontoRazonable(monto);
 
     const [{ pagoId }] = await consultar('select corregir_abono($1, $2, $3, $4, $5) as "pagoId"', [
-      req.params.pagoId, monto, leerMedio(req.body), textoOpcional(req.body.motivo), req.user?.name,
+      req.params.pagoId, monto, leerMedio(req.body), leerTexto(req.body.motivo), req.user?.name,
     ]);
     res.status(200).json({ pagoId });
   }),
@@ -122,7 +123,7 @@ router.post(
     await consultar('select registrar_abono($1, $2, $3, $4, $5)', [
       req.params.id,
       monto,
-      textoOpcional(req.body.notas),
+      leerTexto(req.body.notas),
       req.user?.name,
       medioPago,
     ]);

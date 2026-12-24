@@ -26,7 +26,9 @@ export function errorHandler(
   res: Response,
   _next: NextFunction,
 ): void {
-  const statusCode = err instanceof HttpError ? err.statusCode : 500;
+  // Express marca con `expose` los errores del pedido, como un JSON cortado o demasiado grande.
+  const { expose, statusCode: delPedido } = err as { expose?: boolean; statusCode?: number };
+  const statusCode = err instanceof HttpError ? err.statusCode : expose && delPedido ? delPedido : 500;
   const message = err instanceof Error ? err.message : 'Error interno del servidor';
   const details = err instanceof HttpError ? err.details : undefined;
   res.status(statusCode).json({ error: message, details });
