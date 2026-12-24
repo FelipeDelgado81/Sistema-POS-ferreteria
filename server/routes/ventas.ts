@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
+import { consultar, consultarUna } from '../lib/db';
 import { esFechaValida, finDiaChile, inicioDiaChile } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
-import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
 const router = Router();
 
@@ -33,6 +33,13 @@ function validateVentaPayload(payload: Payload): void {
       throw createHttpError(400, 'La cantidad debe ser un entero positivo');
     }
   }
+
+  // PostgreSQL acepta NaN como número: un descuento NaN dejaría el total en 0.
+  for (const monto of [payload.descuentoValor, payload.montoRecibido, payload.totalEsperado]) {
+    if (monto != null && !Number.isFinite(Number(monto))) {
+      throw createHttpError(400, 'Los montos de la venta deben ser números válidos');
+    }
+  }
 }
 
 router.post(
@@ -51,73 +58,37 @@ router.post(
       cantidad: item.cantidad,
     }));
 
-    const ventaId = unwrapSupabaseResult(
-      await getSupabaseAdmin().rpc('procesar_venta', {
-        p_items: items,
-        p_medio_pago: payload.medioPago,
-        p_tipo_precio: payload.tipoPrecio,
-        p_descuento_tipo: payload.descuentoTipo || 'none',
-        p_descuento_valor: Number(payload.descuentoValor || 0),
-        p_cliente_id: payload.clienteId || null,
-        p_monto_recibido: payload.montoRecibido != null ? Number(payload.montoRecibido) : null,
-        p_total_esperado: payload.totalEsperado != null ? Number(payload.totalEsperado) : null,
-        p_usuario_id: req.user?.id,
-        p_usuario_nombre: req.user?.name,
-      }),
+    const [{ id }] = await consultar(
+      'select procesar_venta($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) as id',
+      [
+        JSON.stringify(items),
+        payload.medioPago,
+        payload.tipoPrecio,
+        payload.descuentoTipo || 'none',
+        Number(payload.descuentoValor || 0),
+        payload.clienteId || null,
+        payload.montoRecibido != null ? Number(payload.montoRecibido) : null,
+        payload.totalEsperado != null ? Number(payload.totalEsperado) : null,
+        req.user?.id,
+        req.user?.name,
+      ],
     );
 
-    res.status(201).json({ id: ventaId });
+    res.status(201).json({ id });
   }),
 );
 
-const VENTA_LIST_SELECT = `
-  id,
-  fecha,
-  subtotal,
-  descuento_monto,
-  total,
-  medio_pago,
-  estado,
-  numero_dte,
-  usuario_nombre,
-  clientes(razon_social)
+const SELECT_VENTAS = `
+  select v.*, c.razon_social as cliente_nombre, c.rut as cliente_rut
+  from ventas v
+  left join clientes c on c.id = v.cliente_id
 `;
-
-const VENTA_DETALLE_SELECT = `
-  id,
-  fecha,
-  subtotal,
-  descuento_tipo,
-  descuento_valor,
-  descuento_monto,
-  total,
-  medio_pago,
-  estado,
-  monto_recibido,
-  vuelto,
-  numero_dte,
-  usuario_nombre,
-  clientes(razon_social, rut),
-  detalle_ventas(
-    producto_id,
-    cantidad,
-    precio_unitario,
-    total,
-    productos(nombre, codigo_barra)
-  )
-`;
-
-function relacionUno(value: unknown): Row | null {
-  if (Array.isArray(value)) return (value[0] as Row) ?? null;
-  return (value as Row) ?? null;
-}
 
 function mapVentaListFromDb(row: Row) {
-  const cliente = relacionUno(row.clientes);
   return {
     id: row.id,
     fecha: row.fecha,
-    clienteNombre: cliente?.razon_social ?? null,
+    clienteNombre: row.cliente_nombre,
     subtotal: Number(row.subtotal),
     descuentoMonto: Number(row.descuento_monto),
     total: Number(row.total),
@@ -128,28 +99,32 @@ function mapVentaListFromDb(row: Row) {
   };
 }
 
-function mapVentaDetalleFromDb(row: Row) {
-  const cliente = relacionUno(row.clientes);
-  const items = (row.detalle_ventas || []).map((d: Row) => {
-    const producto = relacionUno(d.productos);
-    return {
-      productoId: d.producto_id,
-      productoNombre: producto?.nombre ?? 'Producto eliminado',
-      codigo: producto?.codigo_barra ?? '',
-      cantidad: d.cantidad,
-      precioUnitario: Number(d.precio_unitario),
-      total: Number(d.total),
-    };
-  });
+async function buscarVenta(id: unknown) {
+  const row = await consultarUna(`${SELECT_VENTAS} where v.id = $1`, [id], 'Venta no encontrada');
+  const items = await consultar(
+    `select d.*, p.nombre, p.codigo_barra
+     from detalle_ventas d
+     join productos p on p.id = d.producto_id
+     where d.venta_id = $1
+     order by p.nombre, d.id`,
+    [id],
+  );
 
   return {
     ...mapVentaListFromDb(row),
-    clienteRut: cliente?.rut ?? null,
+    clienteRut: row.cliente_rut,
     descuentoTipo: row.descuento_tipo,
     descuentoValor: Number(row.descuento_valor),
     montoRecibido: row.monto_recibido != null ? Number(row.monto_recibido) : null,
     vuelto: row.vuelto != null ? Number(row.vuelto) : null,
-    items,
+    items: items.map((d) => ({
+      productoId: d.producto_id,
+      productoNombre: d.nombre,
+      codigo: d.codigo_barra,
+      cantidad: d.cantidad,
+      precioUnitario: Number(d.precio_unitario),
+      total: Number(d.total),
+    })),
   };
 }
 
@@ -163,18 +138,16 @@ router.get(
       if (fecha && !esFechaValida(fecha)) throw createHttpError(400, 'La fecha del filtro no es válida');
     }
 
-    let query = getSupabaseAdmin()
-      .from('ventas')
-      .select(VENTA_LIST_SELECT)
-      .order('fecha', { ascending: false })
-      .limit(200);
-
-    if (desde) query = query.gte('fecha', inicioDiaChile(desde));
-    if (hasta) query = query.lt('fecha', finDiaChile(hasta));
-    if (medioPago) query = query.eq('medio_pago', medioPago);
-    if (estado) query = query.eq('estado', estado);
-
-    const ventas = unwrapSupabaseResult(await query) as Row[];
+    const ventas = await consultar(
+      `${SELECT_VENTAS}
+       where ($1::timestamptz is null or v.fecha >= $1)
+         and ($2::timestamptz is null or v.fecha < $2)
+         and ($3::text is null or v.medio_pago = $3)
+         and ($4::text is null or v.estado = $4)
+       order by v.fecha desc, v.id
+       limit 200`,
+      [desde ? inicioDiaChile(desde) : null, hasta ? finDiaChile(hasta) : null, medioPago || null, estado || null],
+    );
     res.status(200).json(ventas.map(mapVentaListFromDb));
   }),
 );
@@ -183,15 +156,7 @@ router.get(
   '/:id',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const venta = unwrapSupabaseResult(
-      await getSupabaseAdmin()
-        .from('ventas')
-        .select(VENTA_DETALLE_SELECT)
-        .eq('id', req.params.id)
-        .single(),
-    ) as Row;
-
-    res.status(200).json(mapVentaDetalleFromDb(venta));
+    res.status(200).json(await buscarVenta(req.params.id));
   }),
 );
 
@@ -202,24 +167,14 @@ router.post(
   asyncHandler(async (req, res) => {
     const motivo = String(req.body?.motivo || '').trim() || null;
 
-    unwrapSupabaseResult(
-      await getSupabaseAdmin().rpc('anular_venta', {
-        p_venta_id: req.params.id,
-        p_motivo: motivo,
-        p_usuario_id: req.user?.id,
-        p_usuario_nombre: req.user?.name,
-      }),
-    );
+    await consultar('select anular_venta($1, $2, $3, $4)', [
+      req.params.id,
+      motivo,
+      req.user?.id,
+      req.user?.name,
+    ]);
 
-    const venta = unwrapSupabaseResult(
-      await getSupabaseAdmin()
-        .from('ventas')
-        .select(VENTA_DETALLE_SELECT)
-        .eq('id', req.params.id)
-        .single(),
-    ) as Row;
-
-    res.status(200).json(mapVentaDetalleFromDb(venta));
+    res.status(200).json(await buscarVenta(req.params.id));
   }),
 );
 

@@ -1,17 +1,23 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment node
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { consultas, reiniciar, rpc, usarRol } from './supabaseFalso';
+import { base } from './pgFalso';
+import { COOKIE, reiniciar, usarRol } from './sesionPrueba';
 import { createApp } from '../../../server/app';
 
-vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
+vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
 const llamar = (metodo: 'get' | 'post' | 'put' | 'delete', ruta: string, body = {}) => {
-  const req = request(app)[metodo](ruta).set('Authorization', 'Bearer token');
+  const req = request(app)[metodo](ruta).set('Cookie', COOKIE);
   return metodo === 'get' ? req : req.send(body);
 };
 
-beforeEach(reiniciar);
+beforeEach(async () => {
+  await reiniciar();
+});
+
+afterAll(() => base.db.close());
 
 const SOLO_ADMIN = [
   ['post', '/api/ventas/v1/anular'],
@@ -27,16 +33,17 @@ const SOLO_ADMIN = [
   ['delete', '/api/proveedores/p1'],
   ['delete', '/api/clientes/c1'],
   ['get', '/api/reportes'],
+  ['get', '/api/usuarios'],
+  ['post', '/api/usuarios'],
+  ['put', '/api/usuarios/u1'],
 ] as const;
 
 describe('permisos por rol', () => {
   it.each(SOLO_ADMIN)('un vendedor no puede: %s %s', async (metodo, ruta) => {
-    usarRol('seller');
+    await usarRol('seller');
     const res = await llamar(metodo, ruta);
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('Solo un administrador puede hacer esto');
-    expect(rpc).not.toHaveBeenCalled();
-    expect(consultas).toEqual([]);
   });
 
   it.each(SOLO_ADMIN)('un administrador sí pasa el permiso: %s %s', async (metodo, ruta) => {
@@ -47,15 +54,8 @@ describe('permisos por rol', () => {
   it.each(['/api/productos', '/api/ventas', '/api/clientes', '/api/proveedores', '/api/ingresos', '/api/dashboard'])(
     'un vendedor puede consultar %s',
     async (ruta) => {
-      usarRol('seller');
+      await usarRol('seller');
       expect((await llamar('get', ruta)).status).toBe(200);
     },
   );
-
-  it.each([undefined, 'otro'])('un usuario con rol %s no entra', async (rol) => {
-    usarRol(rol);
-    const res = await llamar('get', '/api/productos');
-    expect(res.status).toBe(403);
-    expect(res.body.error).toBe('Tu usuario no tiene un rol asignado');
-  });
 });

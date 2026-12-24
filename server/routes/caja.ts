@@ -1,24 +1,17 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
+import { consultar } from '../lib/db';
 import { fechaChile } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
-import { leerTodo } from '../lib/paginar';
-import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
 const router = Router();
 
 type Row = Record<string, any>;
 type Payload = Record<string, any>;
 
-const CAJA_SELECT = `
-  id,
-  fecha,
-  estado,
-  fondo_inicial,
-  efectivo_fisico,
-  diferencia,
-  created_at,
-  closed_at
+// `fecha` va como texto: es un día del calendario, sin hora ni zona horaria.
+const COLUMNAS = `
+  id, fecha::text, estado, fondo_inicial, efectivo_fisico, diferencia, created_at, closed_at
 `;
 
 function ventaLineaTipo(medioPago: string): 'venta_efectivo' | 'venta_tarjeta' | 'venta_fiado' {
@@ -30,25 +23,22 @@ function ventaLineaTipo(medioPago: string): 'venta_efectivo' | 'venta_tarjeta' |
 async function buildCajaActual(cajaRow: Row | null) {
   if (!cajaRow) return null;
 
-  const admin = getSupabaseAdmin();
+  // Una caja cerrada no suma lo que se venda después del cierre.
+  const ventas = await consultar(
+    `select v.id, v.fecha, v.total, v.medio_pago, v.usuario_nombre
+     from ventas v
+     join caja_diaria c on c.id = $1
+     where v.estado = 'completada'
+       and v.fecha >= c.created_at
+       and (c.closed_at is null or v.fecha <= c.closed_at)
+     order by v.fecha, v.id`,
+    [cajaRow.id],
+  );
 
-  const ventas = await leerTodo(() => {
-    const query = admin
-      .from('ventas')
-      .select('id, fecha, total, medio_pago, usuario_nombre')
-      .eq('estado', 'completada')
-      .gte('fecha', cajaRow.created_at);
-    // Una caja cerrada no suma lo que se venda después del cierre.
-    return (cajaRow.closed_at ? query.lte('fecha', cajaRow.closed_at) : query).order('fecha');
-  });
-
-  const movimientos = unwrapSupabaseResult(
-    await admin
-      .from('movimientos_caja')
-      .select('id, tipo, monto, descripcion, usuario, created_at')
-      .eq('caja_id', cajaRow.id)
-      .order('created_at'),
-  ) as Row[];
+  const movimientos = await consultar(
+    'select * from movimientos_caja where caja_id = $1 order by created_at, id',
+    [cajaRow.id],
+  );
 
   let ventasEfectivo = 0;
   let ventasTarjeta = 0;
@@ -72,27 +62,27 @@ async function buildCajaActual(cajaRow: Row | null) {
 
   const lineas = [
     {
-      hora: cajaRow.created_at as string,
+      hora: cajaRow.created_at as Date,
       tipo: 'apertura' as const,
       descripcion: 'Fondo Fijo Inicial',
       monto: fondoInicial,
       usuario: '',
     },
     ...ventas.map((v) => ({
-      hora: v.fecha as string,
+      hora: v.fecha as Date,
       tipo: ventaLineaTipo(v.medio_pago),
       descripcion: `Venta #${String(v.id).slice(0, 8)}`,
       monto: Number(v.total),
       usuario: v.usuario_nombre || '',
     })),
     ...movimientos.map((m) => ({
-      hora: m.created_at as string,
+      hora: m.created_at as Date,
       tipo: m.tipo as 'ingreso' | 'retiro',
       descripcion: m.descripcion || (m.tipo === 'retiro' ? 'Retiro de efectivo' : 'Ingreso de efectivo'),
       monto: Number(m.monto),
       usuario: m.usuario || '',
     })),
-  ].sort((a, b) => a.hora.localeCompare(b.hora));
+  ].sort((a, b) => a.hora.getTime() - b.hora.getTime());
 
   return {
     id: cajaRow.id,
@@ -114,14 +104,7 @@ async function buildCajaActual(cajaRow: Row | null) {
 }
 
 async function fetchCajaHoy(): Promise<Row | null> {
-  const rows = unwrapSupabaseResult(
-    await getSupabaseAdmin()
-      .from('caja_diaria')
-      .select(CAJA_SELECT)
-      .eq('fecha', fechaChile())
-      .limit(1),
-  ) as Row[];
-
+  const rows = await consultar(`select ${COLUMNAS} from caja_diaria where fecha = $1`, [fechaChile()]);
   return rows[0] ?? null;
 }
 
@@ -150,13 +133,10 @@ router.post(
       throw createHttpError(409, 'La caja de hoy ya fue abierta');
     }
 
-    const caja = unwrapSupabaseResult(
-      await getSupabaseAdmin()
-        .from('caja_diaria')
-        .insert({ fondo_inicial: fondoInicial, estado: 'abierta' })
-        .select(CAJA_SELECT)
-        .single(),
-    ) as Row;
+    const [caja] = await consultar(
+      `insert into caja_diaria (fondo_inicial) values ($1) returning ${COLUMNAS}`,
+      [fondoInicial],
+    );
 
     res.status(201).json(await buildCajaActual(caja));
   }),
@@ -183,16 +163,15 @@ router.post(
       throw createHttpError(409, 'La caja ya fue cerrada');
     }
 
-    unwrapSupabaseResult(
-      await getSupabaseAdmin()
-        .from('movimientos_caja')
-        .insert({
-          caja_id: caja.id,
-          tipo: payload.tipo,
-          monto,
-          descripcion: String(payload.descripcion || '').trim() || null,
-          usuario: req.user?.name || req.user?.email || null,
-        }),
+    await consultar(
+      'insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario) values ($1, $2, $3, $4, $5)',
+      [
+        caja.id,
+        payload.tipo,
+        monto,
+        String(payload.descripcion || '').trim() || null,
+        req.user?.name,
+      ],
     );
 
     res.status(201).json(await buildCajaActual(caja));
@@ -221,24 +200,23 @@ router.post(
     const efectivoEsperado = estado!.efectivoEsperado;
     const diferencia = efectivoFisico - efectivoEsperado;
 
-    const actualizada = unwrapSupabaseResult(
-      await getSupabaseAdmin()
-        .from('caja_diaria')
-        .update({
-          estado: 'cerrada',
-          ventas_efectivo: estado!.ventasEfectivo,
-          ventas_tarjeta: estado!.ventasTarjeta,
-          ingresos: estado!.ingresos,
-          retiros: estado!.retiros,
-          efectivo_esperado: efectivoEsperado,
-          efectivo_fisico: efectivoFisico,
-          diferencia,
-          closed_at: new Date().toISOString(),
-        })
-        .eq('id', cajaRow.id)
-        .select(CAJA_SELECT)
-        .single(),
-    ) as Row;
+    const [actualizada] = await consultar(
+      `update caja_diaria
+       set estado = 'cerrada', ventas_efectivo = $2, ventas_tarjeta = $3, ingresos = $4, retiros = $5,
+           efectivo_esperado = $6, efectivo_fisico = $7, diferencia = $8, closed_at = now()
+       where id = $1
+       returning ${COLUMNAS}`,
+      [
+        cajaRow.id,
+        estado!.ventasEfectivo,
+        estado!.ventasTarjeta,
+        estado!.ingresos,
+        estado!.retiros,
+        efectivoEsperado,
+        efectivoFisico,
+        diferencia,
+      ],
+    );
 
     res.status(200).json(await buildCajaActual(actualizada));
   }),
@@ -254,14 +232,13 @@ router.post(
       throw createHttpError(409, 'No hay una caja cerrada hoy');
     }
 
-    const actualizada = unwrapSupabaseResult(
-      await getSupabaseAdmin()
-        .from('caja_diaria')
-        .update({ estado: 'abierta', efectivo_fisico: null, diferencia: null, closed_at: null })
-        .eq('id', caja.id)
-        .select(CAJA_SELECT)
-        .single(),
-    ) as Row;
+    const [actualizada] = await consultar(
+      `update caja_diaria
+       set estado = 'abierta', efectivo_fisico = null, diferencia = null, closed_at = null
+       where id = $1
+       returning ${COLUMNAS}`,
+      [caja.id],
+    );
 
     res.status(200).json(await buildCajaActual(actualizada));
   }),

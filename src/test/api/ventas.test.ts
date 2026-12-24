@@ -1,95 +1,172 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment node
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { consultas, reiniciar, responderTabla, rpc, usarRol } from './supabaseFalso';
+import { base } from './pgFalso';
+import { COOKIE, reiniciar, usarRol } from './sesionPrueba';
 import { createApp } from '../../../server/app';
 
-vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
+vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
-const post = (ruta: string, body: object) =>
-  request(app).post(ruta).set('Authorization', 'Bearer token').send(body);
+const NO_EXISTE = '00000000-0000-0000-0000-000000000000';
+const llamar = (metodo: 'get' | 'post' | 'put' | 'delete', ruta: string, body?: object) => {
+  const req = request(app)[metodo](`/api${ruta}`).set('Cookie', COOKIE);
+  return body ? req.send(body) : req;
+};
 
-const venta = {
-  items: [{ productoId: 'p1', cantidad: 2 }],
+let productoId: string;
+let clienteId: string;
+const venta = (cambios = {}) => ({
+  items: [{ productoId, cantidad: 2 }],
   medioPago: 'efectivo',
   tipoPrecio: 'mayorista',
   totalEsperado: 1800,
   montoRecibido: 2000,
-};
+  ...cambios,
+});
+const vender = (cambios = {}) => llamar('post', '/ventas', venta(cambios));
+const stock = async () => (await base.filas<{ stock: number }>('select stock from productos'))[0].stock;
 
-beforeEach(() => {
-  reiniciar();
-  usarRol('seller');
+beforeEach(async () => {
+  await reiniciar();
+  await usarRol('seller');
+  await base.db.exec('truncate productos, clientes, ventas, caja_diaria cascade; insert into caja_diaria default values');
+  productoId = await base.insertar(
+    `insert into productos (codigo_barra, nombre, stock, precio_venta_minorista, precio_venta_mayorista)
+     values ('1', 'Martillo', 10, 1000, 900) returning id`,
+  );
+  clienteId = await base.insertar(
+    "insert into clientes (razon_social, rut) values ('Eva', '1-9') returning id",
+  );
 });
 
+afterAll(() => base.db.close());
+
 describe('POST /api/ventas', () => {
-  it('envía el tipo de precio y el vendedor, e ignora el precio del navegador', async () => {
-    const res = await post('/api/ventas', {
-      ...venta,
-      items: [{ productoId: 'p1', cantidad: 2, precioUnitario: 1 }],
-    });
+  it('vende al precio de la base, descuenta stock y guarda al vendedor', async () => {
+    const res = await vender({ items: [{ productoId, cantidad: 2, precioUnitario: 1 }] });
     expect(res.status).toBe(201);
-    expect(rpc).toHaveBeenCalledWith('procesar_venta', {
-      p_items: [{ producto_id: 'p1', cantidad: 2 }],
-      p_medio_pago: 'efectivo',
-      p_tipo_precio: 'mayorista',
-      p_descuento_tipo: 'none',
-      p_descuento_valor: 0,
-      p_cliente_id: null,
-      p_monto_recibido: 2000,
-      p_total_esperado: 1800,
-      p_usuario_id: 'usuario-1',
-      p_usuario_nombre: 'Ana',
+    expect(await stock()).toBe(8);
+
+    const detalle = await llamar('get', `/ventas/${res.body.id}`);
+    expect(detalle.body).toEqual({
+      id: res.body.id,
+      fecha: expect.any(String),
+      clienteNombre: null,
+      clienteRut: null,
+      subtotal: 1800,
+      descuentoTipo: 'none',
+      descuentoValor: 0,
+      descuentoMonto: 0,
+      total: 1800,
+      medioPago: 'efectivo',
+      estado: 'completada',
+      montoRecibido: 2000,
+      vuelto: 200,
+      numeroDte: null,
+      vendedorNombre: 'Ana',
+      items: [
+        { productoId, productoNombre: 'Martillo', codigo: '1', cantidad: 2, precioUnitario: 900, total: 1800 },
+      ],
     });
+    expect(await base.filas('select usuario_id from ventas')).toEqual([
+      { usuario_id: '11111111-1111-1111-1111-111111111111' },
+    ]);
   });
 
-  it('rechaza un tipo de precio desconocido', async () => {
-    const res = await post('/api/ventas', { ...venta, tipoPrecio: 'regalo' });
-    expect(res.status).toBe(400);
-    expect(rpc).not.toHaveBeenCalled();
+  it('una venta fiada queda como deuda del cliente', async () => {
+    expect((await vender({ medioPago: 'fiado', clienteId, montoRecibido: undefined })).status).toBe(201);
+    const { body } = await llamar('get', '/ventas');
+    expect(body).toHaveLength(1);
+    expect(body[0]).toMatchObject({ clienteNombre: 'Eva', medioPago: 'fiado', total: 1800 });
+    expect((await llamar('get', `/clientes/${clienteId}`)).body.deuda).toBe(1800);
   });
 
-  it('rechaza un fiado sin cliente', async () => {
-    const res = await post('/api/ventas', { ...venta, medioPago: 'fiado' });
+  it.each([
+    ['tipo de precio desconocido', { tipoPrecio: 'regalo' }, 'El tipo de precio debe ser minorista o mayorista'],
+    ['fiado sin cliente', { medioPago: 'fiado' }, 'Una venta fiada necesita un cliente'],
+    ['sin productos', { items: [] }, 'La venta debe tener al menos un producto'],
+    ['total distinto', { totalEsperado: 1 }, 'Los precios cambiaron. Revisa el total antes de cobrar'],
+    ['total que no es número', { totalEsperado: 'x' }, 'Los montos de la venta deben ser números válidos'],
+    ['monto recibido que no es número', { montoRecibido: 'x' }, 'Los montos de la venta deben ser números válidos'],
+  ])('rechaza: %s', async (_caso, cambios, mensaje) => {
+    const res = await vender(cambios);
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe('Una venta fiada necesita un cliente');
-    expect(rpc).not.toHaveBeenCalled();
+    expect(res.body.error).toBe(mensaje);
+    expect(await stock()).toBe(10);
+  });
+
+  it('rechaza un descuento que no es número, aunque sea administrador', async () => {
+    await usarRol('admin');
+    const res = await vender({ descuentoTipo: 'percent', descuentoValor: 'x', totalEsperado: undefined });
+    expect(res.status).toBe(400);
+    expect(await base.contar('ventas')).toBe(0);
+  });
+
+  it('sin stock suficiente no guarda nada', async () => {
+    const res = await vender({ items: [{ productoId, cantidad: 11 }], totalEsperado: 9900 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Stock insuficiente para Martillo');
+    expect(await base.contar('ventas')).toBe(0);
+  });
+
+  it('con la caja cerrada no se puede vender', async () => {
+    await base.db.exec("update caja_diaria set estado = 'cerrada'");
+    const res = await vender();
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('No hay una caja abierta hoy. Abre la caja antes de vender');
   });
 
   it('un vendedor no puede aplicar descuentos, un administrador sí', async () => {
-    const conDescuento = { ...venta, descuentoTipo: 'percent', descuentoValor: 100 };
-    expect((await post('/api/ventas', conDescuento)).status).toBe(403);
-    expect(rpc).not.toHaveBeenCalled();
+    const conDescuento = { descuentoTipo: 'percent', descuentoValor: 10, totalEsperado: 1620 };
+    expect((await vender(conDescuento)).status).toBe(403);
+    expect(await stock()).toBe(10);
 
-    usarRol('admin');
-    expect((await post('/api/ventas', conDescuento)).status).toBe(201);
+    await usarRol('admin');
+    expect((await vender(conDescuento)).status).toBe(201);
   });
 });
 
 describe('GET /api/ventas', () => {
-  const get = (ruta: string) => request(app).get(ruta).set('Authorization', 'Bearer token');
+  const totales = async (filtro: string) =>
+    (await llamar('get', `/ventas?${filtro}`)).body.map((v: { total: number }) => v.total);
 
-  it('filtra por días completos en hora de Chile', async () => {
-    await get('/api/ventas?desde=2026-12-22&hasta=2026-12-23');
-    expect(consultas[0].llamadas).toContainEqual(['gte', 'fecha', '2026-12-22T03:00:00.000Z']);
-    expect(consultas[0].llamadas).toContainEqual(['lt', 'fecha', '2026-12-24T03:00:00.000Z']);
+  it('filtra por días completos en hora de Chile, de la más nueva a la más antigua', async () => {
+    await base.db.exec(`insert into ventas (fecha, total, medio_pago) values
+      ('2026-12-22T02:59:59Z', 1, 'efectivo'),
+      ('2026-12-22T03:00:00Z', 2, 'efectivo'),
+      ('2026-12-24T02:59:59Z', 3, 'efectivo'),
+      ('2026-12-24T03:00:00Z', 4, 'efectivo')`);
+    expect(await totales('desde=2026-12-22&hasta=2026-12-23')).toEqual([3, 2]);
+  });
+
+  it('filtra por medio de pago y estado', async () => {
+    await base.db.exec(`insert into ventas (total, medio_pago, estado) values
+      (1, 'efectivo', 'completada'), (2, 'tarjeta', 'completada'), (3, 'tarjeta', 'anulada')`);
+    expect(await totales('medioPago=tarjeta&estado=completada')).toEqual([2]);
+    expect(await totales('medioPago=&estado=')).toHaveLength(3);
   });
 
   it('rechaza una fecha inválida', async () => {
-    expect((await get('/api/ventas?hasta=ayer')).status).toBe(400);
+    expect((await llamar('get', '/ventas?hasta=ayer')).status).toBe(400);
+  });
+
+  it('una venta que no existe da 404', async () => {
+    const res = await llamar('get', `/ventas/${NO_EXISTE}`);
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('Venta no encontrada');
   });
 });
 
-describe('POST /api/ventas/:id/anular', () => {
-  it('guarda quién anuló', async () => {
-    usarRol('admin');
-    responderTabla('ventas', () => ({ id: 'v1' }));
-    await post('/api/ventas/v1/anular', { motivo: 'Error' });
-    expect(rpc).toHaveBeenCalledWith('anular_venta', {
-      p_venta_id: 'v1',
-      p_motivo: 'Error',
-      p_usuario_id: 'usuario-1',
-      p_usuario_nombre: 'Ana',
-    });
-  });
+it('anular devuelve el stock y guarda el motivo y quién fue', async () => {
+  const { id } = (await vender()).body;
+  await usarRol('admin');
+  const res = await llamar('post', `/ventas/${id}/anular`, { motivo: ' Error ' });
+  expect(res.status).toBe(200);
+  expect(res.body).toMatchObject({ id, estado: 'anulada', items: [{ cantidad: 2 }] });
+  expect(await stock()).toBe(10);
+  expect(await base.filas('select motivo, usuario_nombre from devoluciones')).toEqual([
+    { motivo: 'Error', usuario_nombre: 'Ana' },
+  ]);
+  expect((await llamar('post', `/ventas/${id}/anular`)).status).toBe(400);
 });

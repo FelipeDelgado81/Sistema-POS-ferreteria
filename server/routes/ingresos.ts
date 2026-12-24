@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
+import { consultar } from '../lib/db';
 import { esFechaValida, fechaChile } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
-import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
 const router = Router();
 
@@ -11,39 +11,41 @@ type Payload = Record<string, any>;
 
 const MAX_INGRESOS = 20;
 
-const INGRESOS_SELECT = `
-  id,
-  proveedor_id,
-  fecha,
-  numero_documento,
-  notas,
-  total,
-  proveedores(razon_social),
-  detalle_compras(
-    producto_id,
-    cantidad,
-    costo_unitario,
-    total,
-    productos(nombre)
-  )
+const ULTIMOS_INGRESOS = `
+  select
+    c.*,
+    p.razon_social as proveedor,
+    coalesce(
+      (
+        select json_agg(json_build_object(
+          'productoId', d.producto_id,
+          'productoNombre', pr.nombre,
+          'cantidad', d.cantidad,
+          'costoUnitario', d.costo_unitario,
+          'total', d.total
+        ) order by pr.nombre)
+        from detalle_compras d
+        join productos pr on pr.id = d.producto_id
+        where d.compra_id = c.id
+      ),
+      '[]'
+    ) as items
+  from compras c
+  left join proveedores p on p.id = c.proveedor_id
+  order by c.created_at desc, c.id
+  limit $1
 `;
 
 function mapIngresoFromDb(row: Row) {
   return {
     id: row.id,
     proveedorId: row.proveedor_id ?? null,
-    proveedorNombre: row.proveedores?.razon_social ?? 'Proveedor eliminado',
+    proveedorNombre: row.proveedor ?? 'Proveedor eliminado',
     fecha: fechaChile(new Date(row.fecha)),
     numeroDocumento: row.numero_documento || '',
     notas: row.notas || '',
     total: Number(row.total),
-    items: (row.detalle_compras || []).map((d: Row) => ({
-      productoId: d.producto_id,
-      productoNombre: d.productos?.nombre ?? 'Producto eliminado',
-      cantidad: d.cantidad,
-      costoUnitario: Number(d.costo_unitario),
-      total: Number(d.total),
-    })),
+    items: row.items,
   };
 }
 
@@ -74,14 +76,7 @@ router.use(requireAuth);
 router.get(
   '/',
   asyncHandler(async (_req, res) => {
-    const ingresos = unwrapSupabaseResult(
-      await getSupabaseAdmin()
-        .from('compras')
-        .select(INGRESOS_SELECT)
-        .order('created_at', { ascending: false })
-        .limit(MAX_INGRESOS),
-    ) as Row[];
-
+    const ingresos = await consultar(ULTIMOS_INGRESOS, [MAX_INGRESOS]);
     res.status(200).json(ingresos.map(mapIngresoFromDb));
   }),
 );
@@ -93,21 +88,21 @@ router.post(
     const payload: Payload = req.body;
     validateIngresoPayload(payload);
 
-    const ingresoId = unwrapSupabaseResult(
-      await getSupabaseAdmin().rpc('registrar_ingreso', {
-        p_proveedor_id: payload.proveedorId,
-        p_items: payload.items.map((item: Payload) => ({
-          producto_id: item.productoId,
-          cantidad: item.cantidad,
-          costo_unitario: item.costoUnitario,
-        })),
-        p_fecha: payload.fecha || null,
-        p_numero_documento: String(payload.numeroDocumento || '').trim() || null,
-        p_notas: String(payload.notas || '').trim() || null,
-      }),
-    );
+    const items = payload.items.map((item: Payload) => ({
+      producto_id: item.productoId,
+      cantidad: item.cantidad,
+      costo_unitario: item.costoUnitario,
+    }));
 
-    res.status(201).json({ id: ingresoId });
+    const [{ id }] = await consultar('select registrar_ingreso($1, $2, $3, $4, $5) as id', [
+      payload.proveedorId,
+      JSON.stringify(items),
+      payload.fecha || null,
+      String(payload.numeroDocumento || '').trim(),
+      String(payload.notas || '').trim(),
+    ]);
+
+    res.status(201).json({ id });
   }),
 );
 

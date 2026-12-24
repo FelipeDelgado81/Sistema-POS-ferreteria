@@ -183,10 +183,26 @@ export interface ReporteData {
   ventasPorCategoria: ReporteCategoria[];
 }
 
+export type Rol = 'admin' | 'seller';
+
 export interface AuthUser {
-  email: string;
-  name: string;
-  role: 'admin' | 'seller';
+  id: string;
+  usuario: string;
+  nombre: string;
+  rol: Rol;
+}
+
+export interface Usuario extends AuthUser {
+  activo: boolean;
+}
+
+// `password` vacía al editar: no se cambia.
+export interface UsuarioForm {
+  nombre: string;
+  usuario: string;
+  rol: Rol;
+  password: string;
+  activo: boolean;
 }
 
 export interface ApiError {

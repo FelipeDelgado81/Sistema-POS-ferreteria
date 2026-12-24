@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
-import { Lock, Mail, AlertCircle } from 'lucide-react';
+import { Lock, User, AlertCircle } from 'lucide-react';
 
 export default function Login() {
-  const [email, setEmail] = useState('admin@ferresys.cl');
-  const [password, setPassword] = useState('admin123');
+  const [usuario, setUsuario] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -16,7 +16,7 @@ export default function Login() {
     setError('');
     setLoading(true);
     
-    const res = await login(email, password);
+    const res = await login(usuario, password);
     if (res.success) {
       navigate('/dashboard', { replace: true });
     } else {
@@ -36,13 +36,13 @@ export default function Login() {
             Bienvenido a <span className="text-asr-primary">Ferretería ASR</span>
           </h1>
           <p className="text-asr-muted mt-2 text-sm">
-            Ingresa tus credenciales para acceder al sistema
+            Ingresa tu usuario y contraseña
           </p>
         </div>
 
         <div className="p-8">
           {error && (
-            <div className="mb-6 p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-sm flex items-center gap-2">
+            <div role="alert" className="mb-6 p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-sm flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               {error}
             </div>
@@ -50,31 +50,36 @@ export default function Login() {
 
           <form onSubmit={handleSubmit} className="space-y-6">
             <div>
-              <label className="block text-sm font-medium text-asr-text mb-1">
-                Correo Electrónico
+              <label htmlFor="usuario" className="block text-sm font-medium text-asr-text mb-1">
+                Usuario
               </label>
               <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-asr-muted" />
+                <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-asr-muted" />
                 <input
-                  type="email"
+                  id="usuario"
+                  type="text"
                   required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  autoFocus
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  value={usuario}
+                  onChange={(e) => setUsuario(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 border border-asr-border rounded-lg focus:ring-2 focus:ring-asr-primary focus:border-asr-primary outline-none transition-colors"
-                  placeholder="ejemplo@ferreteria.cl"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-asr-text mb-1">
+              <label htmlFor="password" className="block text-sm font-medium text-asr-text mb-1">
                 Contraseña
               </label>
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-asr-muted" />
                 <input
+                  id="password"
                   type="password"
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 border border-asr-border rounded-lg focus:ring-2 focus:ring-asr-primary focus:border-asr-primary outline-none transition-colors"

@@ -12,15 +12,14 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  // En desarrollo la web y la API comparten origen, para que viaje la cookie de sesión.
+  server: {
+    proxy: { '/api': 'http://localhost:3001' },
+  },
   test: {
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.js',
     css: false,
-    // Valores ficticios: las pruebas nunca deben usar la base de .env.local.
-    env: {
-      VITE_SUPABASE_URL: 'http://localhost',
-      VITE_SUPABASE_ANON_KEY: 'clave-de-prueba',
-    },
   },
 });

@@ -1,98 +1,73 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
+import { consultar } from '../lib/db';
 import { asyncHandler } from '../lib/http';
-import { leerTodo } from '../lib/paginar';
-import { getSupabaseAdmin } from '../lib/supabase';
-import { parsePeriodo, resolvePeriodo, relacionUno } from '../lib/reportes';
+import { parsePeriodo, resolvePeriodo } from '../lib/reportes';
 
 const router = Router();
 
 router.use(requireAuth);
 
-const DETALLE_SELECT = `
-  cantidad,
-  total,
-  precio_compra_unitario,
-  productos(categorias(nombre)),
-  ventas!inner(estado, fecha)
+// $1: desde. $2: formato de la clave. $3: claves del período.
+const VENTAS_DEL_PERIODO = `
+  with del_periodo as (
+    select *
+    from (
+      select id, total, to_char(fecha at time zone 'America/Santiago', $2) as clave
+      from ventas
+      where estado = 'completada' and fecha >= $1
+    ) v
+    where clave = any($3::text[])
+  )
 `;
 
 router.get(
   '/',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const periodo = parsePeriodo(req.query.periodo);
-    const { desdeIso, buckets, keyOf } = resolvePeriodo(periodo, new Date());
-    const admin = getSupabaseAdmin();
+    const { desdeIso, buckets, formato } = resolvePeriodo(parsePeriodo(req.query.periodo), new Date());
+    const params = [desdeIso, formato, buckets.map((b) => b.key)];
 
-    const [ventas, detalles] = await Promise.all([
-      leerTodo(() =>
-        admin
-          .from('ventas')
-          .select('fecha, total')
-          .eq('estado', 'completada')
-          .gte('fecha', desdeIso),
+    const [ventas, categorias] = await Promise.all([
+      consultar(
+        `${VENTAS_DEL_PERIODO}
+         select clave, sum(total) as total, count(*) as cantidad
+         from del_periodo
+         group by clave`,
+        params,
       ),
-      leerTodo(() =>
-        admin
-          .from('detalle_ventas')
-          .select(DETALLE_SELECT)
-          .eq('ventas.estado', 'completada')
-          .gte('ventas.fecha', desdeIso),
+      consultar(
+        `${VENTAS_DEL_PERIODO}
+         select
+           coalesce(c.nombre, 'Sin categoría') as name,
+           sum(d.total) as total,
+           sum(d.cantidad * d.precio_compra_unitario) as costo
+         from del_periodo v
+         join detalle_ventas d on d.venta_id = v.id
+         join productos p on p.id = d.producto_id
+         left join categorias c on c.id = p.categoria_id
+         group by 1
+         order by 2 desc, 1`,
+        params,
       ),
     ]);
 
-    const bucketKeys = new Set(buckets.map((b) => b.key));
-    const totalPorBucket = new Map<string, number>(buckets.map((b) => [b.key, 0]));
-
-    let ingresosBrutos = 0;
-    let clientesAtendidos = 0;
-    for (const v of ventas) {
-      const key = keyOf(v.fecha);
-      if (!bucketKeys.has(key)) continue;
-      const total = Number(v.total);
-      ingresosBrutos += total;
-      clientesAtendidos += 1;
-      totalPorBucket.set(key, (totalPorBucket.get(key) ?? 0) + total);
-    }
-
-    let costoMercaderia = 0;
-    const porCategoria = new Map<string, number>();
-    for (const d of detalles) {
-      const venta = relacionUno(d.ventas);
-      if (!venta) continue;
-      const key = keyOf(venta.fecha);
-      if (!bucketKeys.has(key)) continue;
-
-      costoMercaderia += Number(d.precio_compra_unitario) * Number(d.cantidad);
-
-      const producto = relacionUno(d.productos);
-      const categoria = relacionUno<{ nombre?: string }>(producto?.categorias);
-      const nombreCategoria = categoria?.nombre ?? 'Sin categoría';
-      porCategoria.set(nombreCategoria, (porCategoria.get(nombreCategoria) ?? 0) + Number(d.total));
-    }
-
-    const evolucionVentas = buckets.map((b) => ({
-      name: b.label,
-      total: totalPorBucket.get(b.key) ?? 0,
-    }));
-
-    const totalCategorias = Array.from(porCategoria.values()).reduce((acc, v) => acc + v, 0);
-    const ventasPorCategoria = Array.from(porCategoria.entries())
-      .map(([name, total]) => ({
-        name,
-        total,
-        value: totalCategorias > 0 ? Math.round((total / totalCategorias) * 100) : 0,
-      }))
-      .sort((a, b) => b.total - a.total);
+    const totalPorClave = new Map(ventas.map((v) => [v.clave, Number(v.total)]));
+    const ingresosBrutos = ventas.reduce((suma, v) => suma + Number(v.total), 0);
+    const costoMercaderia = categorias.reduce((suma, c) => suma + Number(c.costo), 0);
+    const totalCategorias = categorias.reduce((suma, c) => suma + Number(c.total), 0);
 
     res.status(200).json({
       ingresosBrutos,
       costoMercaderia,
       margenBruto: ingresosBrutos - costoMercaderia,
-      clientesAtendidos,
-      evolucionVentas,
-      ventasPorCategoria,
+      clientesAtendidos: ventas.reduce((suma, v) => suma + Number(v.cantidad), 0),
+      evolucionVentas: buckets.map((b) => ({ name: b.label, total: totalPorClave.get(b.key) ?? 0 })),
+      ventasPorCategoria: categorias.map((c) => ({
+        name: c.name,
+        total: Number(c.total),
+        value: totalCategorias > 0 ? Math.round((Number(c.total) / totalCategorias) * 100) : 0,
+      })),
     });
   }),
 );

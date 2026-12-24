@@ -30,9 +30,23 @@ export function inicioDiaChile(fecha: string): string {
   return inicio.toISOString();
 }
 
+// Suma (o resta) días del calendario. No usa bloques de 24 horas, porque los
+// días de cambio de hora duran 23 o 25.
+export function sumarDias(fecha: string, dias: number): string {
+  const resultado = new Date(`${fecha}T00:00:00Z`);
+  resultado.setUTCDate(resultado.getUTCDate() + dias);
+  return resultado.toISOString().slice(0, 10);
+}
+
+// Etiqueta corta del día (Lun, Mar, …) capitalizada y sin punto.
+export function etiquetaDia(fecha: string): string {
+  const corta = new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC', weekday: 'short' })
+    .format(new Date(`${fecha}T00:00:00Z`))
+    .replace('.', '');
+  return corta.charAt(0).toUpperCase() + corta.slice(1);
+}
+
 // Instante en que termina el día, es decir, en que empieza el siguiente.
 export function finDiaChile(fecha: string): string {
-  const siguiente = new Date(`${fecha}T00:00:00Z`);
-  siguiente.setUTCDate(siguiente.getUTCDate() + 1);
-  return inicioDiaChile(siguiente.toISOString().slice(0, 10));
+  return inicioDiaChile(sumarDias(fecha, 1));
 }

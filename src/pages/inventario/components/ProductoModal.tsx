@@ -11,6 +11,7 @@ interface ProductoModalProps {
   setFormData: (data: ProductoForm) => void;
   onSave: (e: { preventDefault(): void }) => void;
   categories: readonly string[];
+  error?: string | null;
 }
 
 export default function ProductoModal({
@@ -21,6 +22,7 @@ export default function ProductoModal({
   setFormData,
   onSave,
   categories,
+  error,
 }: ProductoModalProps) {
   return (
     <Modal
@@ -137,6 +139,12 @@ export default function ProductoModal({
             />
           </div>
         </div>
+
+        {error && (
+          <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
+            {error}
+          </p>
+        )}
 
         <div className="pt-4 flex gap-3">
           <button
