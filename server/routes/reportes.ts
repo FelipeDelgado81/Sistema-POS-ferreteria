@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
 import { consultar } from '../lib/db';
 import { asyncHandler } from '../lib/http';
+import { sinIva } from '../lib/iva';
 import { parsePeriodo, resolvePeriodo } from '../lib/reportes';
 
 const router = Router();
@@ -54,13 +55,15 @@ router.get(
 
     const totalPorClave = new Map(ventas.map((v) => [v.clave, Number(v.total)]));
     const ingresosBrutos = ventas.reduce((suma, v) => suma + Number(v.total), 0);
+    const ventasSinIva = sinIva(ingresosBrutos);
     const costoMercaderia = categorias.reduce((suma, c) => suma + Number(c.costo), 0);
     const totalCategorias = categorias.reduce((suma, c) => suma + Number(c.total), 0);
 
     res.status(200).json({
       ingresosBrutos,
+      ventasSinIva,
       costoMercaderia,
-      margenBruto: ingresosBrutos - costoMercaderia,
+      margenBruto: ventasSinIva - costoMercaderia,
       clientesAtendidos: ventas.reduce((suma, v) => suma + Number(v.cantidad), 0),
       evolucionVentas: buckets.map((b) => ({ name: b.label, total: totalPorClave.get(b.key) ?? 0 })),
       ventasPorCategoria: categorias.map((c) => ({

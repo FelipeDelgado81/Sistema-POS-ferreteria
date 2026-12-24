@@ -12,3 +12,8 @@ export function montoDescuento(subtotal: number, tipo: DescuentoTipo, valor: num
   if (tipo === 'fixed') return Math.min(Math.round(valor), subtotal);
   return 0;
 }
+
+// Igual que en server/lib/iva.ts: el precio de venta incluye IVA y el costo no.
+const IVA = 0.19;
+
+export const sinIva = (monto: number) => Math.round(monto / (1 + IVA));

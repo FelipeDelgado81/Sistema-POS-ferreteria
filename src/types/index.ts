@@ -190,6 +190,7 @@ export interface ReporteCategoria {
 
 export interface ReporteData {
   ingresosBrutos: number;
+  ventasSinIva: number;
   costoMercaderia: number;
   margenBruto: number;
   clientesAtendidos: number;
