@@ -79,6 +79,17 @@ describe('/api/caja', () => {
     expect((await actual()).ventasEfectivo).toBe(10);
   });
 
+  it('suma lo cobrado: el efectivo redondeado y cada parte de un pago mixto', async () => {
+    await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    await base.db.exec(`insert into ventas (total, medio_pago, redondeo, monto_tarjeta) values
+      (662, 'efectivo', -2, 0), (1662, 'mixto', -2, 1000)`);
+    const caja = await actual();
+    expect(caja).toMatchObject({ ventasEfectivo: 1320, ventasTarjeta: 1000, efectivoEsperado: 1320 });
+    expect(
+      caja.lineas.slice(1).map((l: { tipo: string; monto: number }) => `${l.tipo} ${l.monto}`).sort(),
+    ).toEqual(['venta_efectivo 660', 'venta_efectivo 660', 'venta_tarjeta 1000']);
+  });
+
   it('suma todas las ventas aunque pasen de 1.000', async () => {
     await llamar('post', '/caja/abrir', { fondoInicial: 0 });
     await base.db.exec("insert into ventas (total, medio_pago) select 10, 'efectivo' from generate_series(1, 1500)");

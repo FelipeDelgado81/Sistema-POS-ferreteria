@@ -35,3 +35,18 @@ it('el abono guarda con qué se pagó', async () => {
     expect(registrarAbono).toHaveBeenCalledWith('f1', { monto: 400, notas: undefined, medioPago: 'transferencia' }),
   );
 });
+
+it('en efectivo el saldo se paga redondeado; con transferencia, exacto', async () => {
+  vi.mocked(getFiadosCliente).mockResolvedValue([{ ...fiado, saldoPendiente: 668 }]);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FiadoDetalleModal cliente={cliente} onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Registrar abono' }));
+  expect(screen.getByText('En efectivo, toda la deuda se paga con $670.')).toBeInTheDocument();
+  await userEvent.type(screen.getByPlaceholderText(/Monto/), '670');
+  expect(screen.getByRole('button', { name: 'Registrar abono' })).toBeEnabled();
+  await userEvent.selectOptions(screen.getByLabelText('Pagado con'), 'Transferencia');
+  expect(screen.getByRole('button', { name: 'Registrar abono' })).toBeDisabled();
+});

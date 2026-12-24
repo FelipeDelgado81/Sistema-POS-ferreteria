@@ -1,4 +1,4 @@
-import { Receipt, Eye, Ban, Banknote, CreditCard, Clock, Landmark, XCircle, type LucideIcon } from 'lucide-react';
+import { Receipt, Eye, Ban, Banknote, CreditCard, Clock, Landmark, Split, XCircle, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatearCantidad } from '@/lib/cantidades';
 import { MEDIO_LABEL } from '@/lib/mediosPago';
@@ -26,6 +26,7 @@ const MEDIO_ESTILO: Record<MedioPago, { Icono: LucideIcon; color: string }> = {
   tarjeta: { Icono: CreditCard, color: 'bg-blue-50 text-blue-700' },
   transferencia: { Icono: Landmark, color: 'bg-violet-50 text-violet-700' },
   fiado: { Icono: Clock, color: 'bg-amber-50 text-amber-700' },
+  mixto: { Icono: Split, color: 'bg-teal-50 text-teal-700' },
 };
 
 function MedioBadge({ medio }: { medio: MedioPago }) {
@@ -69,7 +70,7 @@ export default function Historial() {
   // La de hoy deja de sumar en la caja abierta. La de otro día ya se cerró: si se
   // devuelve el efectivo, sale de la caja de hoy.
   const marcada = h.ventas.find((v) => v.id === h.ventaAAnular);
-  const preguntarEfectivo = marcada?.medioPago === 'efectivo' && marcada.total > 0 && !esDeHoy(marcada.fecha);
+  const preguntarEfectivo = marcada != null && marcada.pagoEfectivo > 0 && !esDeHoy(marcada.fecha);
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -280,7 +281,25 @@ export default function Historial() {
                 <span>Total</span>
                 <span>{money(venta.total)}</span>
               </div>
-              {venta.medioPago === 'efectivo' && venta.montoRecibido != null && (
+              {venta.redondeo !== 0 && (
+                <div className="flex justify-between text-slate-600">
+                  <span>Redondeo del efectivo</span>
+                  <span>{venta.redondeo > 0 ? '+' : '-'} {money(Math.abs(venta.redondeo))}</span>
+                </div>
+              )}
+              {venta.medioPago === 'mixto' && (
+                <>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Con tarjeta</span>
+                    <span>{money(venta.pagoTarjeta)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>En efectivo</span>
+                    <span>{money(venta.pagoEfectivo)}</span>
+                  </div>
+                </>
+              )}
+              {venta.pagoEfectivo > 0 && venta.montoRecibido != null && (
                 <>
                   <div className="flex justify-between text-slate-600">
                     <span>Recibido</span>
@@ -326,7 +345,7 @@ export default function Historial() {
               className="mt-1"
             />
             <span>
-              Devolví {money(marcada.total)} en efectivo al cliente.
+              Devolví {money(marcada.pagoEfectivo)} en efectivo al cliente.
               <span className="block text-slate-500">Se descuenta de la caja de hoy.</span>
             </span>
           </label>

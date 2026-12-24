@@ -66,7 +66,7 @@ create table if not exists ventas (
   descuento_valor numeric(12, 2) not null default 0 check (descuento_valor >= 0),
   descuento_monto numeric(12, 2) not null default 0 check (descuento_monto >= 0),
   total numeric(12, 2) not null default 0 check (total >= 0),
-  medio_pago text not null check (medio_pago in ('efectivo', 'tarjeta', 'transferencia', 'fiado')),
+  medio_pago text not null check (medio_pago in ('efectivo', 'tarjeta', 'transferencia', 'fiado', 'mixto')),
   estado text not null default 'completada' check (estado in ('completada', 'anulada')),
   monto_recibido numeric(12, 2),
   vuelto numeric(12, 2),
@@ -74,7 +74,17 @@ create table if not exists ventas (
   numero_dte text,
   created_at timestamptz not null default now(),
   usuario_id uuid,
-  usuario_nombre text
+  usuario_nombre text,
+  -- Parte con tarjeta de un pago mixto.
+  monto_tarjeta numeric(12, 2) not null default 0 check (monto_tarjeta >= 0),
+  -- Lo que se suma o resta al pagar en efectivo, porque no hay monedas de $1 ni $5.
+  redondeo numeric(12, 2) not null default 0,
+  pago_efectivo numeric(12, 2) generated always as (
+    case medio_pago when 'efectivo' then total + redondeo when 'mixto' then total - monto_tarjeta + redondeo else 0 end
+  ) stored,
+  pago_tarjeta numeric(12, 2) generated always as (
+    case medio_pago when 'tarjeta' then total when 'mixto' then monto_tarjeta else 0 end
+  ) stored
 );
 
 create table if not exists detalle_ventas (
@@ -261,6 +271,15 @@ create trigger set_usuarios_updated_at
 before update on usuarios
 for each row execute function set_updated_at();
 
+-- Regla chilena: de 1 a 5 pesos baja a la decena, de 6 a 9 sube.
+create or replace function redondear_efectivo(p_monto numeric)
+returns numeric as $$
+  select ceil((p_monto - 5) / 10) * 10;
+$$ language sql immutable;
+
+alter function redondear_efectivo(numeric) set search_path = public;
+revoke execute on function redondear_efectivo(numeric) from public;
+
 create or replace function procesar_venta(
   p_items jsonb,
   p_medio_pago text,
@@ -271,7 +290,8 @@ create or replace function procesar_venta(
   p_monto_recibido numeric default null,
   p_total_esperado numeric default null,
   p_usuario_id uuid default null,
-  p_usuario_nombre text default null
+  p_usuario_nombre text default null,
+  p_monto_tarjeta numeric default null
 )
 returns uuid as $$
 declare
@@ -283,6 +303,8 @@ declare
   v_subtotal numeric := 0;
   v_descuento_monto numeric := 0;
   v_total numeric := 0;
+  v_en_efectivo numeric := 0;
+  v_efectivo numeric := 0;
   v_vuelto numeric := null;
 begin
   if jsonb_array_length(p_items) = 0 then
@@ -365,8 +387,22 @@ begin
     raise exception 'No hay nada que fiar: el total es cero';
   end if;
 
-  if p_medio_pago = 'efectivo' and p_monto_recibido is not null then
-    v_vuelto := greatest(p_monto_recibido - v_total, 0);
+  -- Solo se redondea lo que se paga en efectivo.
+  if p_medio_pago in ('efectivo', 'mixto') then
+    v_en_efectivo := v_total - case when p_medio_pago = 'mixto' then coalesce(p_monto_tarjeta, 0) else 0 end;
+    v_efectivo := redondear_efectivo(v_en_efectivo);
+
+    if p_medio_pago = 'mixto'
+      and (p_monto_tarjeta is null or p_monto_tarjeta <= 0 or p_monto_tarjeta <> trunc(p_monto_tarjeta) or v_efectivo <= 0)
+    then
+      raise exception 'El pago mixto necesita una parte con tarjeta y otra en efectivo';
+    end if;
+
+    if p_monto_recibido < v_efectivo then
+      raise exception 'El efectivo recibido no alcanza';
+    end if;
+
+    v_vuelto := p_monto_recibido - v_efectivo;
   end if;
 
   insert into ventas (
@@ -380,7 +416,9 @@ begin
     monto_recibido,
     vuelto,
     usuario_id,
-    usuario_nombre
+    usuario_nombre,
+    monto_tarjeta,
+    redondeo
   )
   values (
     p_cliente_id,
@@ -393,7 +431,9 @@ begin
     p_monto_recibido,
     v_vuelto,
     p_usuario_id,
-    p_usuario_nombre
+    p_usuario_nombre,
+    case when p_medio_pago = 'mixto' then p_monto_tarjeta else 0 end,
+    v_efectivo - v_en_efectivo
   )
   returning id into v_venta_id;
 
@@ -442,7 +482,7 @@ begin
 end;
 $$ language plpgsql;
 
-alter function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) set search_path = public;
+alter function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text, numeric) set search_path = public;
 
 create or replace function anular_venta(
   p_venta_id uuid,
@@ -499,7 +539,7 @@ begin
 
   -- Si la caja de esa venta sigue abierta, al anularla deja de sumar ahí. Si ya
   -- se cerró, el efectivo que se devuelve sale de la caja de hoy.
-  if p_devolver_efectivo and v_venta.medio_pago = 'efectivo' and v_venta.total > 0
+  if p_devolver_efectivo and v_venta.pago_efectivo > 0
     and not exists (
       select 1
       from caja_diaria
@@ -521,7 +561,7 @@ begin
     values (
       v_caja_id,
       'retiro',
-      v_venta.total,
+      v_venta.pago_efectivo,
       'Devolución de la venta #' || left(v_venta.id::text, 8),
       p_usuario_nombre
     );
@@ -563,8 +603,13 @@ begin
     raise exception 'El fiado no está pendiente';
   end if;
 
-  if p_monto > v_fiado.saldo_pendiente then
+  -- El saldo completo en efectivo se paga redondeado: los pesos sueltos no quedan como deuda.
+  if p_medio_pago = 'efectivo' and p_monto = redondear_efectivo(v_fiado.saldo_pendiente) then
+    v_nuevo_saldo := 0;
+  elsif p_monto > v_fiado.saldo_pendiente then
     raise exception 'El abono supera el saldo pendiente';
+  else
+    v_nuevo_saldo := v_fiado.saldo_pendiente - p_monto;
   end if;
 
   -- Solo el efectivo entra a la caja: contar una transferencia la descuadraría.
@@ -583,8 +628,6 @@ begin
   insert into abonos_fiados (fiado_id, monto, notas, medio_pago)
   values (p_fiado_id, p_monto, nullif(trim(p_notas), ''), p_medio_pago)
   returning id into v_abono_id;
-
-  v_nuevo_saldo := v_fiado.saldo_pendiente - p_monto;
 
   update fiados
   set saldo_pendiente = v_nuevo_saldo,
@@ -718,7 +761,7 @@ alter function registrar_ingreso(uuid, jsonb, date, text, text) set search_path 
 -- eso no basta con revocar a cada rol por separado.
 revoke execute on function registrar_ingreso(uuid, jsonb, date, text, text) from public;
 
-revoke execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) from public;
+revoke execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text, numeric) from public;
 revoke execute on function anular_venta(uuid, text, uuid, text, boolean) from public;
 revoke execute on function registrar_abono(uuid, numeric, text, text, text) from public;
 

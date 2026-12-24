@@ -56,7 +56,7 @@ describe('POS', () => {
     await abrir();
     await userEvent.click(screen.getByRole('button', { name: 'Mayorista' }));
     await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
-    await userEvent.click(screen.getByRole('button', { name: /Tarjeta/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Tarjeta \(F9\)/ }));
 
     await waitFor(() => expect(createVenta).toHaveBeenCalled());
     expect(vi.mocked(createVenta).mock.calls[0][0]).toMatchObject({
@@ -71,11 +71,11 @@ describe('POS', () => {
     vi.mocked(getProductos).mockResolvedValue([{ ...martillo, priceWholesale: 0 }]);
     await abrir();
     await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
-    expect(screen.getByRole('button', { name: /Efectivo/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Efectivo \(F8\)/ })).toBeEnabled();
 
     await userEvent.click(screen.getByRole('button', { name: 'Mayorista' }));
     expect(screen.getByText('No tiene precio mayorista')).toBeInTheDocument();
-    for (const medio of [/Efectivo/, /Tarjeta/, 'Transferencia', 'Fiado']) {
+    for (const medio of [/Efectivo \(F8\)/, 'Efectivo + tarjeta', /Tarjeta \(F9\)/, 'Transferencia', 'Fiado']) {
       expect(screen.getByRole('button', { name: medio })).toBeDisabled();
     }
   });
@@ -88,7 +88,7 @@ describe('POS', () => {
     await abrir();
     await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
     vi.mocked(getProductos).mockResolvedValue([{ ...martillo, priceRetail: 1200 }]);
-    await userEvent.click(screen.getByRole('button', { name: /Tarjeta/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Tarjeta \(F9\)/ }));
 
     expect(await screen.findByText('Los precios cambiaron')).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByText('$1.200').length).toBeGreaterThan(1));
@@ -107,13 +107,87 @@ describe('POS', () => {
     expect(await screen.findByText('Venta por $1.000 completada (Transferencia).')).toBeInTheDocument();
   });
 
+  describe('efectivo y pago mixto', () => {
+    const conTotal = async (precio: number) => {
+      vi.mocked(getProductos).mockResolvedValue([{ ...martillo, priceRetail: precio }]);
+      await abrir();
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+    };
+    const escribir = async (campo: string, texto: string) => {
+      await userEvent.clear(screen.getByLabelText(campo));
+      if (texto) await userEvent.type(screen.getByLabelText(campo), texto);
+    };
+    const confirmar = () => screen.getByRole('button', { name: 'Confirmar venta' });
+    const enviado = async () => {
+      await userEvent.click(confirmar());
+      await waitFor(() => expect(createVenta).toHaveBeenCalled());
+      return vi.mocked(createVenta).mock.calls[0][0];
+    };
+
+    it('en efectivo pide el total redondeado y calcula el vuelto con eso', async () => {
+      await conTotal(1662);
+      await userEvent.click(screen.getByRole('button', { name: /Efectivo \(F8\)/ }));
+      expect(screen.getByText('$1.660')).toBeInTheDocument();
+      expect(screen.getByText(/Redondeado desde \$1\.662/)).toBeInTheDocument();
+      await escribir('Monto recibido', '1650');
+      expect(confirmar()).toBeDisabled();
+      await escribir('Monto recibido', '2000');
+      expect(screen.getByText('$340')).toBeInTheDocument();
+      expect(await enviado()).toMatchObject({ medioPago: 'efectivo', totalEsperado: 1662, montoRecibido: 2000 });
+      expect(await screen.findByText('Venta por $1.660 completada (Efectivo).')).toBeInTheDocument();
+    });
+
+    it('al escribir lo que va con tarjeta, calcula el resto en efectivo', async () => {
+      await conTotal(1662);
+      await userEvent.click(screen.getByRole('button', { name: 'Efectivo + tarjeta' }));
+      expect(confirmar()).toBeDisabled();
+      await escribir('Con tarjeta', '1.000');
+      expect(screen.getByLabelText('En efectivo')).toHaveValue('660');
+      await escribir('Efectivo recibido (opcional)', '700');
+      expect(screen.getByText('$40')).toBeInTheDocument();
+      expect(await enviado()).toMatchObject({
+        medioPago: 'mixto', totalEsperado: 1662, montoTarjeta: 1000, montoRecibido: 700,
+      });
+      expect(await screen.findByText('Venta por $1.660 completada (Efectivo + tarjeta).')).toBeInTheDocument();
+    });
+
+    it('al escribir lo que va en efectivo, el resto exacto va a la tarjeta', async () => {
+      await conTotal(1662);
+      await userEvent.click(screen.getByRole('button', { name: 'Efectivo + tarjeta' }));
+      await escribir('En efectivo', '500');
+      expect(screen.getByLabelText('Con tarjeta')).toHaveValue('1.162');
+      const venta = await enviado();
+      expect(venta).toMatchObject({ montoTarjeta: 1162 });
+      expect(venta.montoRecibido).toBeUndefined();
+    });
+
+    it.each([
+      ['Con tarjeta', '1662'], ['Con tarjeta', '0'], ['Con tarjeta', '1658'], ['Con tarjeta', 'x'],
+      ['En efectivo', '505'], ['En efectivo', '1670'], ['En efectivo', '0'],
+    ])('no confirma con %s = %s', async (campo, texto) => {
+      await conTotal(1662);
+      await userEvent.click(screen.getByRole('button', { name: 'Efectivo + tarjeta' }));
+      await escribir(campo, texto);
+      expect(confirmar()).toBeDisabled();
+    });
+
+    it('no confirma si el efectivo recibido no alcanza', async () => {
+      await conTotal(1662);
+      await userEvent.click(screen.getByRole('button', { name: 'Efectivo + tarjeta' }));
+      await escribir('Con tarjeta', '1000');
+      await escribir('Efectivo recibido (opcional)', '600');
+      expect(confirmar()).toBeDisabled();
+      expect(screen.getByText('Faltan $60')).toBeInTheDocument();
+    });
+  });
+
   describe('cantidades', () => {
     const cantidad = () => screen.getByLabelText('Cantidad de Martillo');
     const escribir = async (texto: string) => {
       await userEvent.clear(cantidad());
       await userEvent.type(cantidad(), texto);
     };
-    const tarjeta = () => screen.getByRole('button', { name: /Tarjeta/ });
+    const tarjeta = () => screen.getByRole('button', { name: /Tarjeta \(F9\)/ });
 
     it('por metro acepta decimales con coma y cobra el total redondeado', async () => {
       vi.mocked(getProductos).mockResolvedValue([{ ...martillo, unidad: 'metro', priceRetail: 990 }]);
@@ -221,7 +295,7 @@ describe('POS', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
     };
     const cobrar = async () => {
-      await userEvent.click(screen.getByRole('button', { name: /Tarjeta/ }));
+      await userEvent.click(screen.getByRole('button', { name: /Tarjeta \(F9\)/ }));
       await waitFor(() => expect(createVenta).toHaveBeenCalled());
       return vi.mocked(createVenta).mock.calls[0][0];
     };

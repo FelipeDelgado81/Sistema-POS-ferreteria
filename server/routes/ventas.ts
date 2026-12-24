@@ -15,7 +15,7 @@ function validateVentaPayload(payload: Payload): void {
     throw createHttpError(400, 'La venta debe tener al menos un producto');
   }
 
-  const mediosPago = ['efectivo', 'tarjeta', 'transferencia', 'fiado'];
+  const mediosPago = ['efectivo', 'tarjeta', 'transferencia', 'fiado', 'mixto'];
   if (!mediosPago.includes(payload.medioPago)) {
     throw createHttpError(400, `Medio de pago inválido. Use: ${mediosPago.join(', ')}`);
   }
@@ -36,7 +36,7 @@ function validateVentaPayload(payload: Payload): void {
   }
 
   // PostgreSQL acepta NaN como número: un descuento NaN dejaría el total en 0.
-  for (const monto of [payload.descuentoValor, payload.montoRecibido, payload.totalEsperado]) {
+  for (const monto of [payload.descuentoValor, payload.montoRecibido, payload.montoTarjeta, payload.totalEsperado]) {
     if (monto != null && !Number.isFinite(Number(monto))) {
       throw createHttpError(400, 'Los montos de la venta deben ser números válidos');
     }
@@ -60,7 +60,7 @@ router.post(
     }));
 
     const [{ id }] = await consultar(
-      'select procesar_venta($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) as id',
+      'select procesar_venta($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) as id',
       [
         JSON.stringify(items),
         payload.medioPago,
@@ -72,6 +72,7 @@ router.post(
         payload.totalEsperado != null ? Number(payload.totalEsperado) : null,
         req.user?.id,
         req.user?.name,
+        payload.montoTarjeta != null ? Number(payload.montoTarjeta) : null,
       ],
     );
 
@@ -94,6 +95,7 @@ function mapVentaListFromDb(row: Row) {
     descuentoMonto: Number(row.descuento_monto),
     total: Number(row.total),
     medioPago: row.medio_pago,
+    pagoEfectivo: Number(row.pago_efectivo),
     estado: row.estado,
     numeroDte: row.numero_dte ?? null,
     vendedorNombre: row.usuario_nombre ?? null,
@@ -117,6 +119,8 @@ async function buscarVenta(id: unknown) {
     descuentoTipo: row.descuento_tipo,
     descuentoValor: Number(row.descuento_valor),
     montoRecibido: row.monto_recibido != null ? Number(row.monto_recibido) : null,
+    pagoTarjeta: Number(row.pago_tarjeta),
+    redondeo: Number(row.redondeo),
     vuelto: row.vuelto != null ? Number(row.vuelto) : null,
     items: items.map((d) => ({
       productoId: d.producto_id,

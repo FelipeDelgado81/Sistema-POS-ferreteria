@@ -73,9 +73,9 @@ export interface Proveedor {
   createdAt: string;
 }
 
-export type MedioPago = 'efectivo' | 'tarjeta' | 'transferencia' | 'fiado';
+export type MedioPago = 'efectivo' | 'tarjeta' | 'transferencia' | 'fiado' | 'mixto';
 // Una deuda no se paga con otra deuda.
-export type MedioAbono = Exclude<MedioPago, 'fiado'>;
+export type MedioAbono = Exclude<MedioPago, 'fiado' | 'mixto'>;
 export type DescuentoTipo = 'none' | 'percent' | 'fixed';
 
 export interface Descuento {
@@ -100,6 +100,8 @@ export interface CreateVentaPayload {
   descuentoValor: number;
   clienteId?: string;
   montoRecibido?: number;
+  // Solo en un pago mixto. El resto se paga en efectivo.
+  montoTarjeta?: number;
 }
 
 export interface VentaResult {
@@ -121,6 +123,7 @@ export interface VentaListItem {
   descuentoMonto: number;
   total: number;
   medioPago: MedioPago;
+  pagoEfectivo: number;
   estado: VentaEstado;
   numeroDte: string | null;
   vendedorNombre: string | null;
@@ -140,6 +143,9 @@ export interface VentaDetalle extends VentaListItem {
   clienteRut: string | null;
   descuentoTipo: DescuentoTipo;
   descuentoValor: number;
+  pagoTarjeta: number;
+  // Pesos que se sumaron o restaron por pagar en efectivo.
+  redondeo: number;
   montoRecibido: number | null;
   vuelto: number | null;
   items: VentaDetalleItem[];

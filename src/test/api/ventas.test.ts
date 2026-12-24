@@ -63,6 +63,9 @@ describe('POST /api/ventas', () => {
       estado: 'completada',
       montoRecibido: 2000,
       vuelto: 200,
+      redondeo: 0,
+      pagoEfectivo: 1800,
+      pagoTarjeta: 0,
       numeroDte: null,
       vendedorNombre: 'Ana',
       items: [
@@ -84,7 +87,7 @@ describe('POST /api/ventas', () => {
 
   it('vende por metro con decimales', async () => {
     await base.db.exec("update productos set unidad = 'metro'");
-    const res = await vender({ items: [{ productoId, cantidad: 2.35 }], totalEsperado: 2115 });
+    const res = await vender({ items: [{ productoId, cantidad: 2.35 }], totalEsperado: 2115, montoRecibido: 2200 });
     expect(res.status).toBe(201);
     expect(await stock()).toBe(7.65);
     const { body } = await llamar('get', `/ventas/${res.body.id}`);
@@ -98,6 +101,15 @@ describe('POST /api/ventas', () => {
     expect(body).toMatchObject([{ medioPago: 'transferencia', total: 1800 }]);
   });
 
+  it('cobra una parte con tarjeta y otra en efectivo, y redondea solo el efectivo', async () => {
+    await base.db.exec('update productos set precio_venta_mayorista = 831');
+    const res = await vender({ medioPago: 'mixto', montoTarjeta: 1000, montoRecibido: 700, totalEsperado: 1662 });
+    expect(res.status).toBe(201);
+    expect((await llamar('get', `/ventas/${res.body.id}`)).body).toMatchObject({
+      medioPago: 'mixto', total: 1662, pagoTarjeta: 1000, pagoEfectivo: 660, redondeo: -2, vuelto: 40,
+    });
+  });
+
   it.each([
     ['tipo de precio desconocido', { tipoPrecio: 'regalo' }, 'El tipo de precio debe ser minorista o mayorista'],
     ['fiado sin cliente', { medioPago: 'fiado' }, 'Una venta fiada necesita un cliente'],
@@ -106,6 +118,8 @@ describe('POST /api/ventas', () => {
     ['cantidad que no es número', { items: [{ productoId: 'p', cantidad: '2' }] }, 'La cantidad debe ser mayor a cero, con hasta 3 decimales'],
     ['total distinto', { totalEsperado: 1 }, 'Los precios cambiaron. Revisa el total antes de cobrar'],
     ['total que no es número', { totalEsperado: 'x' }, 'Los montos de la venta deben ser números válidos'],
+    ['monto con tarjeta que no es número', { medioPago: 'mixto', montoTarjeta: 'x' }, 'Los montos de la venta deben ser números válidos'],
+    ['efectivo que no alcanza', { montoRecibido: 1000 }, 'El efectivo recibido no alcanza'],
     ['monto recibido que no es número', { montoRecibido: 'x' }, 'Los montos de la venta deben ser números válidos'],
   ])('rechaza: %s', async (_caso, cambios, mensaje) => {
     const res = await vender(cambios);

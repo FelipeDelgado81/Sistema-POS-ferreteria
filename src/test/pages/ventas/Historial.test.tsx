@@ -12,7 +12,7 @@ import { anularVenta, getVentas } from '@/services/ventasService';
 const deAyer = () => new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 const venta = (cambios: Partial<VentaListItem> = {}): VentaListItem => ({
   id: 'v1', fecha: deAyer(), clienteNombre: null, subtotal: 5000, descuentoMonto: 0, total: 5000,
-  medioPago: 'efectivo', estado: 'completada', numeroDte: null, vendedorNombre: 'Ana', ...cambios,
+  medioPago: 'efectivo', pagoEfectivo: 5000, estado: 'completada', numeroDte: null, vendedorNombre: 'Ana', ...cambios,
 });
 
 async function pedirAnular(cambios: Partial<VentaListItem> = {}) {
@@ -46,7 +46,7 @@ it('se puede anular sin haber devuelto plata', async () => {
   expect(anularVenta).toHaveBeenCalledWith('v1', { devolverEfectivo: false });
 });
 
-it.each([{ fecha: new Date().toISOString() }, { medioPago: 'tarjeta' as const }])('con %o no pregunta', async (cambios) => {
+it.each([{ fecha: new Date().toISOString() }, { medioPago: 'tarjeta' as const, pagoEfectivo: 0 }])('con %o no pregunta', async (cambios) => {
   await pedirAnular(cambios);
   expect(casilla()).not.toBeInTheDocument();
 });

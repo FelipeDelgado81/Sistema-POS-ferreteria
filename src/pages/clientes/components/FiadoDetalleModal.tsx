@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Loader2, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { MEDIO_LABEL } from '@/lib/mediosPago';
+import { clp, redondearEfectivo } from '@/lib/montos';
 import type { Cliente, MedioAbono } from '@/types';
 import { useFiadosClienteQuery, useRegistrarAbono } from '@/hooks/queries/useFiadosQuery';
 import Modal from '@/components/shared/Modal';
@@ -13,7 +14,10 @@ interface Props {
 
 const MEDIOS: MedioAbono[] = ['efectivo', 'transferencia', 'tarjeta'];
 
-const clp = (n: number) => `$${n.toLocaleString('es-CL')}`;
+// En efectivo, la deuda completa se paga redondeada, y eso puede ser más que el saldo.
+const maximoAbono = (saldo: number, medio: MedioAbono) =>
+  medio === 'efectivo' ? Math.max(saldo, redondearEfectivo(saldo)) : saldo;
+
 const fmtFecha = (iso: string) => new Date(iso).toLocaleDateString('es-CL');
 
 export default function FiadoDetalleModal({ cliente, onClose }: Props) {
@@ -38,7 +42,7 @@ export default function FiadoDetalleModal({ cliente, onClose }: Props) {
   const handleAbonar = async (e: { preventDefault(): void }, fiadoId: string, saldo: number) => {
     e.preventDefault();
     const value = Number(monto);
-    if (!Number.isFinite(value) || value <= 0 || value > saldo) return;
+    if (!Number.isFinite(value) || value <= 0 || value > maximoAbono(saldo, medioPago)) return;
     await abonarMutation.mutateAsync({ fiadoId, payload: { monto: value, medioPago, notas: notas || undefined } });
     setAbonoFiadoId(null);
     setMonto('');
@@ -148,7 +152,7 @@ export default function FiadoDetalleModal({ cliente, onClose }: Props) {
                           type="number"
                           autoFocus
                           min={1}
-                          max={fiado.saldoPendiente}
+                          max={maximoAbono(fiado.saldoPendiente, medioPago)}
                           step="any"
                           placeholder={`Monto (máx ${clp(fiado.saldoPendiente)})`}
                           value={monto}
@@ -167,6 +171,11 @@ export default function FiadoDetalleModal({ cliente, onClose }: Props) {
                             ))}
                           </select>
                         </label>
+                        {medioPago === 'efectivo' && fiado.saldoPendiente > 5 && fiado.saldoPendiente % 10 !== 0 && (
+                          <p className="text-xs text-slate-500">
+                            En efectivo, toda la deuda se paga con {clp(redondearEfectivo(fiado.saldoPendiente))}.
+                          </p>
+                        )}
                         <input
                           type="text"
                           placeholder="Notas (opcional)"
@@ -186,7 +195,7 @@ export default function FiadoDetalleModal({ cliente, onClose }: Props) {
                             type="submit"
                             disabled={
                               abonarMutation.isPending ||
-                              !(Number(monto) > 0 && Number(monto) <= fiado.saldoPendiente)
+                              !(Number(monto) > 0 && Number(monto) <= maximoAbono(fiado.saldoPendiente, medioPago))
                             }
                             className="flex-1 py-1.5 text-sm bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
                           >

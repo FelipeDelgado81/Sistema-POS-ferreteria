@@ -1,14 +1,8 @@
 import { useState } from 'react';
 import Modal from '@/components/shared/Modal';
 import { leerDecimal } from '@/lib/cantidades';
-import { montoDescuento } from '@/lib/montos';
+import { clp, leerPesos, montoDescuento } from '@/lib/montos';
 import type { Descuento } from '@/types';
-
-const clp = (n: number) => `$${n.toLocaleString('es-CL')}`;
-
-// Pesos enteros, con o sin punto de miles. Si no se entiende, 0.
-const leerPesos = (texto: string) =>
-  /^(\d+|\d{1,3}(\.\d{3})+)$/.test(texto.trim()) ? Number(texto.replaceAll('.', '')) : 0;
 
 function leerDescuento(tipo: Descuento['tipo'], texto: string, subtotal: number): number {
   if (tipo === 'fixed') {
