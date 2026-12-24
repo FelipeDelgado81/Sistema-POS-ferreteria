@@ -77,6 +77,15 @@ describe('crearBoleta', () => {
     expect(dato(crear({ medioPago }), 'MedioPago')).toBe(codigo);
   });
 
+  // La firma no admite comillas: sin esto, un clavo de 3" saldría como «Clavo 3».
+  it.each([['Clavo 3"', 'Clavo 3 pulg'], ['Codo ½” cobre', 'Codo ½ pulg cobre'], ['Pintura "Mate"', 'Pintura Mate']])(
+    'escribe las pulgadas con letras: %s',
+    (nombre, esperado) => {
+      const xml = crear({ items: [{ nombre, unidad: 'unidad', cantidad: 2, precio: 900 }] });
+      expect(dato(xml, 'NmbItem')).toBe(esperado);
+    },
+  );
+
   it('descuenta sobre el total de la boleta', () => {
     const xml = crear({ descuento: 300, total: 1500 });
     expect([dato(xml, 'MntTotal'), dato(xml, 'ValorDR')]).toEqual(['1500', '300']);

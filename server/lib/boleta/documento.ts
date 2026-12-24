@@ -39,6 +39,9 @@ interface Opciones {
 
 const UF_CON_NOMBRE = 135;
 
+// dte-sdk borra las comillas, y con ellas las pulgadas.
+const nombreItem = (nombre: string) => nombre.replace(/([\d¼½¾])\s*["”″]/g, '$1 pulg').slice(0, 80);
+
 function rutCliente(rut: string): string {
   try {
     return toSiiRut(rut);
@@ -71,7 +74,7 @@ export function crearBoleta({ venta, folio, caf, certificado, config, ahora }: O
       },
       receiver: identificar && cliente ? { ...cliente, rut: rutCliente(cliente.rut) } : undefined,
       items: venta.items.map((item) => ({
-        name: item.nombre.slice(0, 80),
+        name: nombreItem(item.nombre),
         quantity: item.cantidad,
         unit: UNIDAD[item.unidad],
         unitPrice: item.precio,
