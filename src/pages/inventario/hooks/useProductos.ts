@@ -35,13 +35,20 @@ export function useProductos() {
   const [productToDelete, setProductToDelete] = useState<Producto | null>(null);
 
   const handleOpenModal = (product: Producto | null = null) => {
+    setError(null);
     setCurrentProduct(product);
     setFormData(product ?? emptyForm);
     setIsModalOpen(true);
   };
 
+  const handleCloseModal = () => {
+    setError(null);
+    setIsModalOpen(false);
+  };
+
   const handleSave = async (e: { preventDefault(): void }) => {
     e.preventDefault();
+    setError(null);
     try {
       if (currentProduct) {
         await updateMutation.mutateAsync({ id: currentProduct.id, payload: formData });
@@ -55,6 +62,7 @@ export function useProductos() {
   };
 
   const handleDeleteClick = (product: Producto) => {
+    setError(null);
     setProductToDelete(product);
     setIsConfirmOpen(true);
   };
@@ -63,11 +71,11 @@ export function useProductos() {
     if (!productToDelete) return;
     try {
       await deleteMutation.mutateAsync(productToDelete.id);
-      setIsConfirmOpen(false);
       setProductToDelete(null);
     } catch (err) {
       setError(extractError(err));
     }
+    setIsConfirmOpen(false);
   };
 
   return {
@@ -78,7 +86,7 @@ export function useProductos() {
     setFormData,
     currentProduct,
     isModalOpen,
-    setIsModalOpen,
+    handleCloseModal,
     isConfirmOpen,
     setIsConfirmOpen,
     productToDelete,

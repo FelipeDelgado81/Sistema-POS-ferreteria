@@ -21,7 +21,8 @@ export default function Inventario() {
     productos,
     formData, setFormData,
     currentProduct,
-    isModalOpen, setIsModalOpen,
+    error,
+    isModalOpen, handleCloseModal,
     isConfirmOpen, setIsConfirmOpen,
     productToDelete,
     handleOpenModal,
@@ -116,6 +117,12 @@ export default function Inventario() {
         </div>
       </div>
 
+      {error && !isModalOpen && (
+        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
+          {error}
+        </p>
+      )}
+
       {/* Barra de alertas */}
       <StockAlertPanel
         lowStockProducts={lowStockProducts}
@@ -154,7 +161,8 @@ export default function Inventario() {
 
       <ProductoModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={handleCloseModal}
+        error={error}
         currentProduct={currentProduct}
         formData={formData}
         setFormData={setFormData}
