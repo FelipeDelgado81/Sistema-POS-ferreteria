@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { extractError } from '@/lib/errores';
 import type { VentasFiltros } from '@/types';
 import {
   useVentasQuery,
@@ -21,7 +22,13 @@ export function useHistorialVentas() {
   const detalle = useVentaDetalle(selectedId);
 
   const anularMutation = useAnularVenta();
-  const [ventaAAnular, setVentaAAnular] = useState<string | null>(null);
+  const [ventaAAnular, setVentaMarcada] = useState<string | null>(null);
+  const [anularError, setAnularError] = useState<string | null>(null);
+
+  function setVentaAAnular(id: string | null) {
+    setVentaMarcada(id);
+    setAnularError(null);
+  }
 
   function setFiltro<K extends keyof VentasFiltros>(key: K, value: VentasFiltros[K]) {
     setFiltros((prev) => ({ ...prev, [key]: value }));
@@ -37,9 +44,13 @@ export function useHistorialVentas() {
 
   async function handleAnular() {
     if (!ventaAAnular) return;
-    await anularMutation.mutateAsync({ id: ventaAAnular });
-    setVentaAAnular(null);
-    setSelectedId(null);
+    try {
+      await anularMutation.mutateAsync({ id: ventaAAnular });
+      setVentaAAnular(null);
+      setSelectedId(null);
+    } catch (err) {
+      setAnularError(extractError(err));
+    }
   }
 
   return {
@@ -56,6 +67,7 @@ export function useHistorialVentas() {
     ventaAAnular,
     setVentaAAnular,
     handleAnular,
+    anularError,
     anulando: anularMutation.isPending,
   };
 }

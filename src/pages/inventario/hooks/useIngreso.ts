@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { isAxiosError } from 'axios';
 import { useCreateIngreso, useIngresosQuery } from '@/hooks/queries/useIngresosQuery';
 import { useProveedoresQuery } from '@/hooks/queries/useProveedoresQuery';
+import { extractError } from '@/lib/errores';
 import type { Producto, IngresoForm } from '@/types';
 
 const getCurrentDate = () => {
@@ -23,14 +24,11 @@ function buildIngresoForm(productos: Producto[], productId: string | null = null
   };
 }
 
-function extractError(err: unknown): string {
-  if (isAxiosError(err)) {
-    if (!err.response) {
-      return 'No hubo respuesta del servidor. Revisa los últimos ingresos antes de reintentar, para no registrarlo dos veces.';
-    }
-    return err.response.data?.error ?? err.message;
+function mensajeError(err: unknown): string {
+  if (isAxiosError(err) && !err.response) {
+    return 'No hubo respuesta del servidor. Revisa los últimos ingresos antes de reintentar, para no registrarlo dos veces.';
   }
-  return err instanceof Error ? err.message : 'Error desconocido';
+  return extractError(err);
 }
 
 export function useIngreso(productos: Producto[]) {
@@ -87,7 +85,7 @@ export function useIngreso(productos: Producto[]) {
       });
       setIsIngresoModalOpen(false);
     } catch (err) {
-      setIngresoError(extractError(err));
+      setIngresoError(mensajeError(err));
     }
   };
 

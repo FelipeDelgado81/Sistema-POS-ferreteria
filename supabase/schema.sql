@@ -357,6 +357,23 @@ begin
     raise exception 'Venta no encontrada o ya anulada';
   end if;
 
+  -- Bloquea la deuda antes de mirar los abonos, para que no entre uno a la vez.
+  perform 1 from fiados where venta_id = p_venta_id for update;
+
+  if exists (
+    select 1
+    from abonos_fiados
+    join fiados on fiados.id = abonos_fiados.fiado_id
+    where fiados.venta_id = p_venta_id
+  ) then
+    raise exception 'La venta tiene abonos registrados y no se puede anular';
+  end if;
+
+  update fiados
+  set estado = 'anulado',
+      saldo_pendiente = 0
+  where venta_id = p_venta_id;
+
   for v_detalle in
     select producto_id, cantidad
     from detalle_ventas
@@ -547,9 +564,12 @@ alter function registrar_ingreso(uuid, jsonb, date, text, text) set search_path 
 revoke execute on function registrar_ingreso(uuid, jsonb, date, text, text) from public, anon, authenticated;
 grant execute on function registrar_ingreso(uuid, jsonb, date, text, text) to service_role;
 
-revoke execute on function procesar_venta(jsonb, text, text, numeric, uuid, numeric) from anon, authenticated;
-revoke execute on function anular_venta(uuid, text) from anon, authenticated;
-revoke execute on function registrar_abono(uuid, numeric, text, text) from anon, authenticated;
+revoke execute on function procesar_venta(jsonb, text, text, numeric, uuid, numeric) from public, anon, authenticated;
+revoke execute on function anular_venta(uuid, text) from public, anon, authenticated;
+revoke execute on function registrar_abono(uuid, numeric, text, text) from public, anon, authenticated;
+grant execute on function procesar_venta(jsonb, text, text, numeric, uuid, numeric) to service_role;
+grant execute on function anular_venta(uuid, text) to service_role;
+grant execute on function registrar_abono(uuid, numeric, text, text) to service_role;
 
 insert into categorias (nombre)
 values

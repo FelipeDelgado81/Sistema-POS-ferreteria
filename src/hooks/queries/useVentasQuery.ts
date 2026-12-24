@@ -1,5 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { VentaListItem, VentaDetalle, VentasFiltros } from '@/types';
+import { CAJA_KEY } from './useCajaQuery';
+import { CLIENTES_KEY } from './useClientesQuery';
+import { FIADOS_KEY } from './useFiadosQuery';
+import { PRODUCTOS_KEY } from './useProductosQuery';
 import { getVentas, getVenta, anularVenta } from '@/services/ventasService';
 
 export const VENTAS_KEY = ['ventas'] as const;
@@ -24,7 +28,10 @@ export function useAnularVenta() {
   return useMutation({
     mutationFn: ({ id, motivo }: { id: string; motivo?: string }) => anularVenta(id, motivo),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: VENTAS_KEY });
+      // Anular repone stock, cambia la caja y puede anular una deuda.
+      for (const queryKey of [VENTAS_KEY, PRODUCTOS_KEY, CAJA_KEY, CLIENTES_KEY, FIADOS_KEY]) {
+        qc.invalidateQueries({ queryKey });
+      }
     },
   });
 }

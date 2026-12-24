@@ -55,6 +55,14 @@ function EstadoBadge({ estado }: { estado: VentaEstado }) {
   );
 }
 
+function ErrorAnular({ mensaje }: { mensaje: string }) {
+  return (
+    <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
+      {mensaje}
+    </p>
+  );
+}
+
 export default function Historial() {
   const h = useHistorialVentas();
   const venta = h.detalle.data;
@@ -71,6 +79,8 @@ export default function Historial() {
           <p className="text-xl font-bold text-slate-800">{money(h.totalPeriodo)}</p>
         </div>
       </div>
+
+      {h.anularError && !h.selectedId && <ErrorAnular mensaje={h.anularError} />}
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-wrap items-end gap-4">
         <div>
@@ -272,6 +282,8 @@ export default function Historial() {
               )}
             </div>
 
+            {h.anularError && <ErrorAnular mensaje={h.anularError} />}
+
             {venta.estado === 'completada' && (
               <button
                 onClick={() => h.setVentaAAnular(venta.id)}
@@ -290,7 +302,7 @@ export default function Historial() {
         onClose={() => h.setVentaAAnular(null)}
         onConfirm={h.handleAnular}
         title="Anular venta"
-        message="Esta acción repondrá el stock de los productos y marcará la venta como anulada. ¿Continuar?"
+        message="Esta acción repondrá el stock, marcará la venta como anulada y, si es fiada, anulará la deuda. ¿Continuar?"
         confirmText="Anular"
       />
     </div>
