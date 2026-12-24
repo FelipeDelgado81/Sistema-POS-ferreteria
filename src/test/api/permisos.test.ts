@@ -55,7 +55,7 @@ describe('permisos por rol', () => {
     expect(res.status).not.toBe(403);
   });
 
-  it.each(['/api/productos', '/api/ventas', '/api/clientes', '/api/proveedores', '/api/ingresos', '/api/dashboard'])(
+  it.each(['/api/productos', '/api/ventas', '/api/clientes', '/api/proveedores', '/api/ingresos', '/api/dashboard', '/api/cotizaciones'])(
     'un vendedor puede consultar %s',
     async (ruta) => {
       await usarRol('seller');
