@@ -1,5 +1,6 @@
 import { Receipt, Eye, Ban, Banknote, CreditCard, Clock, Landmark, XCircle, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatearCantidad } from '@/lib/cantidades';
 import { MEDIO_LABEL } from '@/lib/mediosPago';
 import Modal from '@/components/shared/Modal';
 import ConfirmDialog from '@/components/shared/ConfirmDialog';
@@ -249,7 +250,7 @@ export default function Historial() {
                   {venta.items.map((it, i) => (
                     <tr key={i}>
                       <td className="px-3 py-2 text-slate-700">{it.productoNombre}</td>
-                      <td className="px-3 py-2 text-center">{it.cantidad}</td>
+                      <td className="px-3 py-2 text-center">{formatearCantidad(it.cantidad, it.unidad)}</td>
                       <td className="px-3 py-2 text-right">{money(it.precioUnitario)}</td>
                       <td className="px-3 py-2 text-right font-medium">{money(it.total)}</td>
                     </tr>

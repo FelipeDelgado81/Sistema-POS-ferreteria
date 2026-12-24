@@ -1,5 +1,6 @@
 import Modal from '@/components/shared/Modal';
-import type { Producto, ProductoForm } from '@/types';
+import { UNIDADES, pasoCantidad } from '@/lib/cantidades';
+import type { Producto, ProductoForm, Unidad } from '@/types';
 
 const formatCurrency = (v: number) => `$${Number(v || 0).toLocaleString('es-CL')}`;
 
@@ -110,6 +111,23 @@ export default function ProductoModal({
             />
           </div>
 
+          <div className="col-span-2">
+            <label htmlFor="producto-unidad" className="block text-sm font-medium text-slate-700 mb-1">Se vende por</label>
+            <select
+              id="producto-unidad"
+              value={formData.unidad}
+              onChange={(e) => setFormData({ ...formData, unidad: e.target.value as Unidad })}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none"
+            >
+              {Object.entries(UNIDADES).map(([valor, { nombre }]) => (
+                <option key={valor} value={valor}>{nombre}</option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-slate-500">
+              Por metro, kilo o litro se puede vender con decimales, y el precio es por cada uno.
+            </p>
+          </div>
+
           <div>
             <label htmlFor="producto-stock" className="block text-sm font-medium text-slate-700 mb-1">Stock Actual</label>
             <input
@@ -118,6 +136,7 @@ export default function ProductoModal({
               disabled={currentProduct !== null}
               type="number"
               min="0"
+              step={pasoCantidad(formData.unidad)}
               value={formData.stock}
               onChange={(e) => setFormData({ ...formData, stock: Number(e.target.value) })}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none disabled:bg-slate-50 disabled:text-slate-500"
@@ -133,6 +152,7 @@ export default function ProductoModal({
               required
               type="number"
               min="0"
+              step={pasoCantidad(formData.unidad)}
               value={formData.minStock}
               onChange={(e) => setFormData({ ...formData, minStock: Number(e.target.value) })}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none"

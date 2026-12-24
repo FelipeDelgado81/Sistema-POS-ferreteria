@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
+import { CANTIDAD_INVALIDA, esCantidad } from '../lib/cantidades';
 import { consultar } from '../lib/db';
 import { esFechaValida, fechaChile } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
@@ -20,6 +21,7 @@ const ULTIMOS_INGRESOS = `
         select json_agg(json_build_object(
           'productoId', d.producto_id,
           'productoNombre', pr.nombre,
+          'unidad', pr.unidad,
           'cantidad', d.cantidad,
           'costoUnitario', d.costo_unitario,
           'total', d.total
@@ -62,8 +64,8 @@ function validateIngresoPayload(payload: Payload): void {
 
   for (const item of payload.items) {
     if (!item?.productoId) throw createHttpError(400, 'Cada item debe tener productoId');
-    if (!Number.isInteger(item.cantidad) || item.cantidad < 1) {
-      throw createHttpError(400, 'La cantidad debe ser un entero positivo');
+    if (!esCantidad(item.cantidad)) {
+      throw createHttpError(400, CANTIDAD_INVALIDA);
     }
     if (!Number.isFinite(item.costoUnitario) || item.costoUnitario < 0) {
       throw createHttpError(400, 'El costo unitario debe ser un monto válido');

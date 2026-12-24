@@ -232,6 +232,7 @@ export const mockProductos: Producto[] = rawProductos.map((p) => ({
   id: String(p.id),
   description: '',
   categoryId: null,
+  unidad: 'unidad',
   proveedorId: null,
   active: true,
 }));

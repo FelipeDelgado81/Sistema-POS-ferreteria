@@ -53,7 +53,7 @@ const detalle: VentaDetalle = {
   items: [
     {
       productoId: 'p1',
-      productoNombre: 'Martillo',
+      productoNombre: 'Martillo', unidad: 'unidad',
       codigo: '123',
       cantidad: 1,
       precioUnitario: 10000,

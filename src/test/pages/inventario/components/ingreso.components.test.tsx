@@ -81,15 +81,15 @@ describe('IngresosPanel', () => {
     notas: '',
     total: 15200,
     items: [
-      { productoId: 'a', productoNombre: 'Martillo', cantidad: 4, costoUnitario: 3500, total: 14000 },
-      { productoId: 'b', productoNombre: 'Clavos', cantidad: 10, costoUnitario: 120, total: 1200 },
+      { productoId: 'a', productoNombre: 'Martillo', unidad: 'unidad', cantidad: 4, costoUnitario: 3500, total: 14000 },
+      { productoId: 'b', productoNombre: 'Clavos', unidad: 'kilo', cantidad: 10, costoUnitario: 120, total: 1200 },
     ],
   };
 
-  it('muestra los productos y las unidades de un ingreso', () => {
+  it('muestra los productos de un ingreso, cada uno en su unidad', () => {
     render(<IngresosPanel ingresos={[ingreso]} estado="success" onOpenIngreso={vi.fn()} />);
     expect(screen.getByText('Martillo, Clavos')).toBeInTheDocument();
-    expect(screen.getByText('+14 unidades')).toBeInTheDocument();
+    expect(screen.getByText('+4 und · +10 kg')).toBeInTheDocument();
     expect(screen.getByText(/Factura\/OC F-001/)).toBeInTheDocument();
   });
 

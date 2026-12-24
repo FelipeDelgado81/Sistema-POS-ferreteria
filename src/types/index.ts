@@ -1,5 +1,7 @@
 // Domain types — shared across frontend and API layer
 
+export type Unidad = 'unidad' | 'metro' | 'kilo' | 'litro';
+
 export interface Producto {
   id: string;
   code: string;
@@ -11,6 +13,7 @@ export interface Producto {
   priceBuy: number;
   priceRetail: number;
   priceWholesale: number;
+  unidad: Unidad;
   stock: number;
   minStock: number;
   active: boolean;
@@ -117,6 +120,7 @@ export interface VentaDetalleItem {
   productoId: string;
   productoNombre: string;
   codigo: string;
+  unidad: Unidad;
   cantidad: number;
   precioUnitario: number;
   total: number;
@@ -150,6 +154,7 @@ export interface DashboardVentaDia {
 
 export interface DashboardTopProducto {
   nombre: string;
+  unidad: Unidad;
   cantidad: number;
   total: number;
 }
@@ -225,6 +230,8 @@ export interface ProductoForm {
   priceBuy: number;
   priceRetail: number;
   priceWholesale: number;
+  // Sin unidad, un archivo importado conserva la que ya tenía el producto.
+  unidad?: Unidad;
   stock: number;
   minStock: number;
   active?: boolean;
@@ -263,6 +270,7 @@ export interface ProveedorForm {
 export interface IngresoItem {
   productoId: string;
   productoNombre: string;
+  unidad: Unidad;
   cantidad: number;
   costoUnitario: number;
   total: number;

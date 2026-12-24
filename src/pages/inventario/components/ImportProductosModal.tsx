@@ -1,3 +1,4 @@
+import { formatearCantidad, numeroCantidad } from '@/lib/cantidades';
 import { useRef, useState } from 'react';
 import { Upload, Download, FileText, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
 import Modal from '@/components/shared/Modal';
@@ -188,7 +189,7 @@ export default function ImportProductosModal({ isOpen, onClose, productos }: Imp
                               {f.data.name || '—'}
                             </td>
                             <td className="px-3 py-2 text-right">{formatCurrency(f.data.priceRetail)}</td>
-                            <td className="px-3 py-2 text-right">{f.data.stock}</td>
+                            <td className="px-3 py-2 text-right">{f.data.unidad ? formatearCantidad(f.data.stock, f.data.unidad) : numeroCantidad(f.data.stock)}</td>
                             <td className="px-3 py-2">
                               {conError ? (
                                 <span className="text-rose-600 text-xs" title={f.errores.join(', ')}>

@@ -16,7 +16,7 @@ function registrar(items: unknown, fecha: string | null = null, proveedor: strin
 
 async function producto(id: string) {
   const [p] = await base.filas<{ stock: number; precio_compra: string }>(
-    'select stock, precio_compra from productos where id = $1',
+    'select stock::float, precio_compra from productos where id = $1',
     [id],
   );
   return { stock: p.stock, precioCompra: Number(p.precio_compra) };
@@ -59,7 +59,7 @@ describe('registrar_ingreso', () => {
     });
 
     const detalle = await base.filas(
-      'select producto_id, cantidad, costo_unitario, total from detalle_compras where compra_id = $1 order by total desc',
+      'select producto_id, cantidad::float, costo_unitario, total from detalle_compras where compra_id = $1 order by total desc',
       [id],
     );
     expect(detalle).toEqual([
@@ -97,6 +97,15 @@ describe('registrar_ingreso', () => {
     expect(await producto(martilloId)).toEqual({ stock: 10, precioCompra: 3000 });
     expect(await base.contar('compras')).toBe(0);
     expect(await base.contar('historial_precios_compra')).toBe(0);
+  });
+
+  it('recibe decimales solo si el producto se mide o se pesa', async () => {
+    const items = [{ producto_id: clavosId, cantidad: 2.75, costo_unitario: 1000 }];
+    await expect(registrar(items)).rejects.toThrow('"Clavos" se maneja en unidades enteras');
+    await base.db.exec("update productos set unidad = 'kilo' where codigo_barra = '2'");
+    await registrar(items);
+    expect((await producto(clavosId)).stock).toBe(7.75);
+    expect((await base.filas('select total from compras'))[0].total).toBe('2750.00');
   });
 
   it.each([0, -1, null])('rechaza la cantidad %s', async (cantidad) => {

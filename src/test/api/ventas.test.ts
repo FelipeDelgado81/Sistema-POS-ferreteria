@@ -25,7 +25,7 @@ const venta = (cambios = {}) => ({
   ...cambios,
 });
 const vender = (cambios = {}) => llamar('post', '/ventas', venta(cambios));
-const stock = async () => (await base.filas<{ stock: number }>('select stock from productos'))[0].stock;
+const stock = async () => (await base.filas<{ stock: number }>('select stock::float from productos'))[0].stock;
 
 beforeEach(async () => {
   await reiniciar();
@@ -66,7 +66,7 @@ describe('POST /api/ventas', () => {
       numeroDte: null,
       vendedorNombre: 'Ana',
       items: [
-        { productoId, productoNombre: 'Martillo', codigo: '1', cantidad: 2, precioUnitario: 900, total: 1800 },
+        { productoId, productoNombre: 'Martillo', codigo: '1', unidad: 'unidad', cantidad: 2, precioUnitario: 900, total: 1800 },
       ],
     });
     expect(await base.filas('select usuario_id from ventas')).toEqual([
@@ -82,6 +82,15 @@ describe('POST /api/ventas', () => {
     expect((await llamar('get', `/clientes/${clienteId}`)).body.deuda).toBe(1800);
   });
 
+  it('vende por metro con decimales', async () => {
+    await base.db.exec("update productos set unidad = 'metro'");
+    const res = await vender({ items: [{ productoId, cantidad: 2.35 }], totalEsperado: 2115 });
+    expect(res.status).toBe(201);
+    expect(await stock()).toBe(7.65);
+    const { body } = await llamar('get', `/ventas/${res.body.id}`);
+    expect(body.items).toMatchObject([{ cantidad: 2.35, total: 2115 }]);
+  });
+
   it('acepta el pago con transferencia', async () => {
     const res = await vender({ medioPago: 'transferencia', montoRecibido: undefined });
     expect(res.status).toBe(201);
@@ -93,6 +102,8 @@ describe('POST /api/ventas', () => {
     ['tipo de precio desconocido', { tipoPrecio: 'regalo' }, 'El tipo de precio debe ser minorista o mayorista'],
     ['fiado sin cliente', { medioPago: 'fiado' }, 'Una venta fiada necesita un cliente'],
     ['sin productos', { items: [] }, 'La venta debe tener al menos un producto'],
+    ['cantidad con 4 decimales', { items: [{ productoId: 'p', cantidad: 1.2345 }] }, 'La cantidad debe ser mayor a cero, con hasta 3 decimales'],
+    ['cantidad que no es número', { items: [{ productoId: 'p', cantidad: '2' }] }, 'La cantidad debe ser mayor a cero, con hasta 3 decimales'],
     ['total distinto', { totalEsperado: 1 }, 'Los precios cambiaron. Revisa el total antes de cobrar'],
     ['total que no es número', { totalEsperado: 'x' }, 'Los montos de la venta deben ser números válidos'],
     ['monto recibido que no es número', { montoRecibido: 'x' }, 'Los montos de la venta deben ser números válidos'],

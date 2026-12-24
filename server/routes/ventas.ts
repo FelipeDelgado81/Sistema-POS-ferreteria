@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
+import { CANTIDAD_INVALIDA, esCantidad } from '../lib/cantidades';
 import { consultar, consultarUna } from '../lib/db';
 import { esFechaValida, finDiaChile, inicioDiaChile } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
@@ -29,8 +30,8 @@ function validateVentaPayload(payload: Payload): void {
 
   for (const item of payload.items) {
     if (!item.productoId) throw createHttpError(400, 'Cada item debe tener productoId');
-    if (!Number.isInteger(item.cantidad) || item.cantidad < 1) {
-      throw createHttpError(400, 'La cantidad debe ser un entero positivo');
+    if (!esCantidad(item.cantidad)) {
+      throw createHttpError(400, CANTIDAD_INVALIDA);
     }
   }
 
@@ -102,7 +103,7 @@ function mapVentaListFromDb(row: Row) {
 async function buscarVenta(id: unknown) {
   const row = await consultarUna(`${SELECT_VENTAS} where v.id = $1`, [id], 'Venta no encontrada');
   const items = await consultar(
-    `select d.*, p.nombre, p.codigo_barra
+    `select d.*, p.nombre, p.codigo_barra, p.unidad
      from detalle_ventas d
      join productos p on p.id = d.producto_id
      where d.venta_id = $1
@@ -121,7 +122,8 @@ async function buscarVenta(id: unknown) {
       productoId: d.producto_id,
       productoNombre: d.nombre,
       codigo: d.codigo_barra,
-      cantidad: d.cantidad,
+      unidad: d.unidad,
+      cantidad: Number(d.cantidad),
       precioUnitario: Number(d.precio_unitario),
       total: Number(d.total),
     })),

@@ -1,6 +1,7 @@
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
+import { formatearCantidad } from '@/lib/cantidades';
 import { TrendingUp, Users, Package, DollarSign, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useDashboardQuery } from '@/hooks/queries/useDashboardQuery';
@@ -137,7 +138,7 @@ export default function Dashboard() {
                       </div>
                       <div>
                         <p className="font-medium text-slate-800 text-sm truncate max-w-[150px]" title={item.nombre}>{item.nombre}</p>
-                        <p className="text-xs text-slate-500">{item.cantidad} unidades</p>
+                        <p className="text-xs text-slate-500">{formatearCantidad(item.cantidad, item.unidad)}</p>
                       </div>
                     </div>
                     <div className="font-semibold text-sm text-slate-700">
