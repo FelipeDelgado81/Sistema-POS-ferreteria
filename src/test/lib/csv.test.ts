@@ -102,4 +102,16 @@ describe('procesarCSVProductos', () => {
     expect(filas[0].data.stock).toBe(2.5);
     expect(filas.map((f) => f.errores)).toEqual([[], [], [], ['Unidad desconocida: docena']]);
   });
+
+  it('no inventa ceros: deja fuera las columnas que faltan y las celdas vacías', () => {
+    const csv = 'Codigo;Nombre;Categoria;Precio Venta;Precio Mayorista;Descripcion\n1;Martillo;H;6.490;;';
+    const { filas } = procesarCSVProductos(csv);
+    expect(filas[0].data).toEqual({ code: '1', name: 'Martillo', category: 'H', priceRetail: 6490 });
+    expect(filas[0].errores).toEqual([]);
+  });
+
+  it('un texto donde va un número es un error, no un cero', () => {
+    const { filas } = procesarCSVProductos('Codigo;Nombre;Categoria;Precio Venta\n1;Martillo;H;consultar');
+    expect(filas[0].errores).toEqual(['«Precio Venta» no es un número: consultar']);
+  });
 });

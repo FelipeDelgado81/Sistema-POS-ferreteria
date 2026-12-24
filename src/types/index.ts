@@ -235,12 +235,14 @@ export interface ProductoForm {
   priceBuy: number;
   priceRetail: number;
   priceWholesale: number;
-  // Sin unidad, un archivo importado conserva la que ya tenía el producto.
   unidad?: Unidad;
   stock: number;
   minStock: number;
   active?: boolean;
 }
+
+// Fila de un archivo: lo que no trae queda fuera, para no pisar lo que ya había.
+export type ProductoImport = Pick<ProductoForm, 'code' | 'name' | 'category'> & Partial<ProductoForm>;
 
 export interface AjusteStockForm {
   stockVisto: number;

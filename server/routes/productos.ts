@@ -59,15 +59,15 @@ router.post(
     // Deduplicar por código dentro del archivo (la última fila gana).
     const porCodigo = new Map(validos.map((p) => [String(p.code).trim(), p]));
 
-    // Un archivo sin la columna de unidad no cambia la de los que ya existen.
-    const existentes = await consultar(
-      'select codigo_barra, unidad from productos where codigo_barra = any($1::text[])',
-      [[...porCodigo.keys()]],
-    );
-    const unidades = new Map(existentes.map((p) => [p.codigo_barra, p.unidad]));
-    const productosDb = [...porCodigo].map(([codigo, p]) =>
-      productoToDb({ ...p, unidad: p.unidad || unidades.get(codigo) }, categorias),
-    );
+    // Lo que el archivo no trae se completa con lo que ya tenía el producto.
+    const existentes = await consultar(`${selectProductos()} where p.codigo_barra = any($1::text[])`, [
+      [...porCodigo.keys()],
+    ]);
+    const anteriores = new Map(existentes.map((p) => [p.codigo_barra, mapProductoFromDb(p)]));
+    const productosDb = [...porCodigo].map(([codigo, p]) => {
+      const traidos = Object.fromEntries(Object.entries(p).filter(([, valor]) => valor != null));
+      return productoToDb({ ...anteriores.get(codigo), ...traidos }, categorias);
+    });
 
     // A los que ya existen no se les toca el stock (solo cambia por ventas,
     // ingresos, anulaciones o ajustes) ni el proveedor, que no viene en el CSV.

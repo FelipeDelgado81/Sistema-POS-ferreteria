@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { AjusteStockForm, Producto, ProductoForm } from '@/types';
+import type { AjusteStockForm, Producto, ProductoForm, ProductoImport } from '@/types';
 import {
   ajustarStock,
   getProductos,
@@ -66,7 +66,7 @@ export function useAjustarStock() {
 export function useBulkImportProductos() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (productos: ProductoForm[]) => bulkImportProductos(productos),
+    mutationFn: (productos: ProductoImport[]) => bulkImportProductos(productos),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: PRODUCTOS_KEY });
     },
