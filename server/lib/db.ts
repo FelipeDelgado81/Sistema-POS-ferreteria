@@ -18,6 +18,7 @@ const MENSAJES: Record<string, string> = {
   '23503': 'No se puede completar: hay otros registros relacionados',
   '23505': 'Ya existe un registro con ese código o nombre',
   clientes_rut_key: 'Ya existe un cliente con ese RUT',
+  usuarios_usuario_key: 'Ya existe un usuario con ese nombre',
   caja_diaria_fecha_key: 'La caja de hoy ya fue abierta',
 };
 

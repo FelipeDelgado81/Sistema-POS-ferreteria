@@ -2,15 +2,14 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { base } from './pgFalso';
-import { consultas, reiniciar, usarRol } from './supabaseFalso';
+import { COOKIE, reiniciar, usarRol } from './sesionPrueba';
 import { createApp } from '../../../server/app';
 
-vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
 vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
 const llamar = (metodo: 'get' | 'post' | 'put' | 'delete', ruta: string, body?: object) => {
-  const req = request(app)[metodo](`/api${ruta}`).set('Authorization', 'Bearer token');
+  const req = request(app)[metodo](`/api${ruta}`).set('Cookie', COOKIE);
   return body ? req.send(body) : req;
 };
 
@@ -19,9 +18,8 @@ const vender = (total: number, medio: string, fecha = 'now()') =>
   base.filas(`insert into ventas (total, medio_pago, usuario_nombre, fecha) values ($1, $2, 'Ana', ${fecha})`, [total, medio]);
 
 beforeEach(async () => {
-  reiniciar();
-  usarRol('seller');
-  vi.stubEnv('DATABASE_URL', 'postgres://prueba');
+  await reiniciar();
+  await usarRol('seller');
   await base.db.exec('truncate ventas, caja_diaria cascade');
 });
 afterEach(() => vi.useRealTimers());
@@ -64,7 +62,6 @@ describe('/api/caja', () => {
     expect(
       await base.filas('select ventas_efectivo::int as v, efectivo_esperado::int as e from caja_diaria'),
     ).toEqual([{ v: 5000, e: 12000 }]);
-    expect(consultas).toEqual([]);
   });
 
   it('no suma ventas anuladas, anteriores a la apertura ni posteriores al cierre', async () => {
@@ -110,13 +107,13 @@ describe('/api/caja', () => {
 
   it('solo un administrador reabre, y solo una caja cerrada', async () => {
     await llamar('post', '/caja/abrir', { fondoInicial: 500 });
-    usarRol('admin');
+    await usarRol('admin');
     expect((await llamar('post', '/caja/reabrir')).status).toBe(409);
     await llamar('post', '/caja/cerrar', { efectivoFisico: 500 });
 
-    usarRol('seller');
+    await usarRol('seller');
     expect((await llamar('post', '/caja/reabrir')).status).toBe(403);
-    usarRol('admin');
+    await usarRol('admin');
     const res = await llamar('post', '/caja/reabrir');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ estado: 'abierta', cerradaAt: null, efectivoFisico: null, diferencia: null });

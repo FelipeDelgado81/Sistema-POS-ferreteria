@@ -2,16 +2,15 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { base } from './pgFalso';
-import { consultas, reiniciar, rpc } from './supabaseFalso';
+import { COOKIE, reiniciar } from './sesionPrueba';
 import { createApp } from '../../../server/app';
 
-vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
 vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
 const NO_EXISTE = '00000000-0000-0000-0000-000000000000';
 const llamar = (metodo: 'get' | 'post' | 'put' | 'delete', ruta: string, body?: object) => {
-  const req = request(app)[metodo](`/api${ruta}`).set('Authorization', 'Bearer token');
+  const req = request(app)[metodo](`/api${ruta}`).set('Cookie', COOKIE);
   return body ? req.send(body) : req;
 };
 
@@ -26,8 +25,7 @@ const fiar = (clienteId: string, saldo: number, estado = 'pendiente') =>
   );
 
 beforeEach(async () => {
-  reiniciar();
-  vi.stubEnv('DATABASE_URL', 'postgres://prueba');
+  await reiniciar();
   await base.db.exec('truncate clientes, ventas, caja_diaria cascade');
 });
 
@@ -41,7 +39,6 @@ describe('/api/clientes', () => {
       ...eva, id: expect.any(String), tipo: 'Empresa', deuda: 0, createdAt: expect.any(String),
     });
     expect((await llamar('get', `/clientes/${res.body.id}`)).body).toEqual(res.body);
-    expect(consultas).toEqual([]);
   });
 
   it('la deuda suma solo los fiados pendientes', async () => {
@@ -129,7 +126,6 @@ describe('/api/fiados', () => {
     const caja = (await llamar('get', '/caja/actual')).body;
     expect(caja).toMatchObject({ ingresos: 1000, efectivoEsperado: 1000 });
     expect(caja.lineas.at(-1)).toMatchObject({ descripcion: 'Abono fiado - Eva', usuario: 'Ana' });
-    expect(rpc).not.toHaveBeenCalled();
   });
 
   it.each([

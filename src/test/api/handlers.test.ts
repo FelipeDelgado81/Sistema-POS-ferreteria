@@ -23,24 +23,29 @@ describe('api handlers', () => {
     expect(res.headers.allow).toBe('GET');
   });
 
-  it('rutas protegidas sin token responden 401', async () => {
+  it('rutas protegidas sin sesión responden 401', async () => {
     const res = await request(app).get('/api/productos');
 
     expect(res.status).toBe(401);
-    expect(res.body.error).toBe('Token requerido');
+    expect(res.body.error).toBe('Inicia sesión para continuar');
   });
 
-  it('GET /api/caja/actual sin token responde 401', async () => {
+  it('GET /api/caja/actual sin sesión responde 401', async () => {
     const res = await request(app).get('/api/caja/actual');
 
     expect(res.status).toBe(401);
-    expect(res.body.error).toBe('Token requerido');
+    expect(res.body.error).toBe('Inicia sesión para continuar');
   });
 
-  it('GET /api/ventas sin token responde 401', async () => {
+  it('GET /api/ventas sin sesión responde 401', async () => {
     const res = await request(app).get('/api/ventas');
 
     expect(res.status).toBe(401);
-    expect(res.body.error).toBe('Token requerido');
+    expect(res.body.error).toBe('Inicia sesión para continuar');
+  });
+
+  it('no autoriza a otros sitios a leer la API', async () => {
+    const res = await request(app).get('/api/health').set('Origin', 'https://otro.cl');
+    expect(res.headers).not.toHaveProperty('access-control-allow-origin');
   });
 });

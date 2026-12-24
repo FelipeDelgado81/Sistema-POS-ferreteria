@@ -170,7 +170,7 @@ router.post(
         payload.tipo,
         monto,
         String(payload.descripcion || '').trim() || null,
-        req.user?.name || req.user?.email || null,
+        req.user?.name,
       ],
     );
 

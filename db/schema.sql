@@ -168,6 +168,25 @@ create table if not exists ajustes_stock (
   created_at timestamptz not null default now()
 );
 
+create table if not exists usuarios (
+  id uuid primary key default gen_random_uuid(),
+  usuario text not null unique check (usuario = lower(usuario) and usuario !~ '\s' and usuario <> ''),
+  nombre text not null,
+  rol text not null check (rol in ('admin', 'seller')),
+  password_hash text not null,
+  activo boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Guarda la huella del token, no el token: leer la base no sirve para entrar.
+create table if not exists sesiones (
+  token_hash text primary key,
+  usuario_id uuid not null references usuarios(id) on delete cascade,
+  expira timestamptz not null,
+  created_at timestamptz not null default now()
+);
+
 create index if not exists idx_productos_categoria_id on productos(categoria_id);
 create index if not exists idx_productos_proveedor_id on productos(proveedor_id);
 create index if not exists idx_productos_codigo_barra on productos(codigo_barra);
@@ -189,6 +208,7 @@ create index if not exists idx_ventas_cliente_id on ventas(cliente_id);
 create index if not exists idx_caja_diaria_fecha on caja_diaria(fecha);
 create index if not exists idx_movimientos_caja_caja_id on movimientos_caja(caja_id);
 create index if not exists idx_ajustes_stock_producto_id on ajustes_stock(producto_id);
+create index if not exists idx_sesiones_usuario_id on sesiones(usuario_id);
 
 alter table categorias enable row level security;
 alter table proveedores enable row level security;
@@ -205,6 +225,8 @@ alter table caja_diaria enable row level security;
 alter table movimientos_caja enable row level security;
 alter table devoluciones enable row level security;
 alter table ajustes_stock enable row level security;
+alter table usuarios enable row level security;
+alter table sesiones enable row level security;
 
 create or replace function set_updated_at()
 returns trigger as $$
@@ -229,6 +251,11 @@ for each row execute function set_updated_at();
 drop trigger if exists set_clientes_updated_at on clientes;
 create trigger set_clientes_updated_at
 before update on clientes
+for each row execute function set_updated_at();
+
+drop trigger if exists set_usuarios_updated_at on usuarios;
+create trigger set_usuarios_updated_at
+before update on usuarios
 for each row execute function set_updated_at();
 
 create or replace function procesar_venta(
@@ -622,16 +649,12 @@ $$ language plpgsql;
 alter function registrar_ingreso(uuid, jsonb, date, text, text) set search_path = public;
 
 -- PostgreSQL permite ejecutar funciones nuevas a PUBLIC (todos los roles), por
--- eso no basta con revocar a anon y authenticated.
-revoke execute on function registrar_ingreso(uuid, jsonb, date, text, text) from public, anon, authenticated;
-grant execute on function registrar_ingreso(uuid, jsonb, date, text, text) to service_role;
+-- eso no basta con revocar a cada rol por separado.
+revoke execute on function registrar_ingreso(uuid, jsonb, date, text, text) from public;
 
-revoke execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) from public, anon, authenticated;
-revoke execute on function anular_venta(uuid, text, uuid, text) from public, anon, authenticated;
-revoke execute on function registrar_abono(uuid, numeric, text, text) from public, anon, authenticated;
-grant execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) to service_role;
-grant execute on function anular_venta(uuid, text, uuid, text) to service_role;
-grant execute on function registrar_abono(uuid, numeric, text, text) to service_role;
+revoke execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) from public;
+revoke execute on function anular_venta(uuid, text, uuid, text) from public;
+revoke execute on function registrar_abono(uuid, numeric, text, text) from public;
 
 create or replace function ajustar_stock(
   p_producto_id uuid,
@@ -685,8 +708,7 @@ $$ language plpgsql;
 
 alter function ajustar_stock(uuid, integer, integer, text, uuid, text) set search_path = public;
 
-revoke execute on function ajustar_stock(uuid, integer, integer, text, uuid, text) from public, anon, authenticated;
-grant execute on function ajustar_stock(uuid, integer, integer, text, uuid, text) to service_role;
+revoke execute on function ajustar_stock(uuid, integer, integer, text, uuid, text) from public;
 
 insert into categorias (nombre)
 values

@@ -2,15 +2,14 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { base } from './pgFalso';
-import { consultas, reiniciar } from './supabaseFalso';
+import { COOKIE, reiniciar } from './sesionPrueba';
 import { createApp } from '../../../server/app';
 
-vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
 vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
 const get = async (ruta: string) => {
-  const res = await request(app).get(`/api${ruta}`).set('Authorization', 'Bearer token');
+  const res = await request(app).get(`/api${ruta}`).set('Cookie', COOKIE);
   expect(res.status).toBe(200);
   return res.body;
 };
@@ -37,8 +36,7 @@ const vender = (fecha: string, productoId: string, cantidad: number, precio: num
   );
 
 beforeEach(async () => {
-  reiniciar();
-  vi.stubEnv('DATABASE_URL', 'postgres://prueba');
+  await reiniciar();
   await base.db.exec('truncate ventas, clientes, productos cascade');
   martillo = await producto('Martillo', 'Herramientas');
   clavo = await producto('Clavo', null);
@@ -56,7 +54,6 @@ describe('GET /api/dashboard', () => {
       nuevosClientesMes: 0, crecimientoSemanal: null, topProductos: [],
     });
     expect(body.ventasSemana).toHaveLength(7);
-    expect(consultas).toEqual([]);
   });
 
   it('suma por día de Chile y compara con ayer y con la semana pasada', async () => {
@@ -121,7 +118,6 @@ describe('GET /api/reportes', () => {
     expect(body.evolucionVentas).toHaveLength(23);
     expect(body.evolucionVentas[9]).toEqual({ name: '10', total: 2700 });
     expect(body.evolucionVentas[22]).toEqual({ name: '23', total: 1000 });
-    expect(consultas).toEqual([]);
   });
 
   it('agrupa cada período en su propia escala', async () => {

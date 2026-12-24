@@ -2,15 +2,14 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { base } from './pgFalso';
-import { reiniciar, usarRol } from './supabaseFalso';
+import { COOKIE, reiniciar, usarRol } from './sesionPrueba';
 import { createApp } from '../../../server/app';
 
-vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
 vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
 const llamar = (metodo: 'get' | 'post' | 'put' | 'delete', ruta: string, body?: object) => {
-  const req = request(app)[metodo](`/api/productos${ruta}`).set('Authorization', 'Bearer token');
+  const req = request(app)[metodo](`/api/productos${ruta}`).set('Cookie', COOKIE);
   return body ? req.send(body) : req;
 };
 
@@ -31,8 +30,7 @@ const enBase = async (code = '1') =>
   (await base.filas('select * from productos where codigo_barra = $1', [code]))[0];
 
 beforeEach(async () => {
-  reiniciar();
-  vi.stubEnv('DATABASE_URL', 'postgres://prueba');
+  await reiniciar();
   await base.db.exec("truncate productos, proveedores cascade; delete from categorias where nombre = 'Jardín'");
 });
 
@@ -179,7 +177,7 @@ describe('ajustar stock', () => {
 
 it('un vendedor puede ver productos, pero no cambiarlos', async () => {
   const { id } = await crear();
-  usarRol('seller');
+  await usarRol('seller');
   expect((await llamar('get', '')).body).toHaveLength(1);
   expect((await llamar('put', `/${id}`, martillo)).status).toBe(403);
   expect((await llamar('post', `/${id}/ajuste`, {})).status).toBe(403);

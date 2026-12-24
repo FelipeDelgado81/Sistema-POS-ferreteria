@@ -1,57 +1,49 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import type { User } from '@supabase/supabase-js';
-import { supabase } from '@/lib/supabase';
-import type { AuthUser } from '@/types';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { extractError } from '@/lib/errores';
+import { SESION_KEY } from '@/lib/queryClient';
+import { cerrarSesion, getSesion, iniciarSesion } from '@/services/sesionService';
 
 type LoginResult =
   | { success: true }
   | { success: false; error: string };
 
-function toAuthUser(user: User | null): AuthUser | null {
-  if (!user) return null;
-  const role = (user.app_metadata?.role as AuthUser['role']) ?? 'seller';
-  const name = (user.user_metadata?.name as string) ?? user.email ?? '';
-  return { email: user.email ?? '', name, role };
-}
-
 export function useAuth() {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [loading, setLoading] = useState(true);
-  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { data: user = null, isPending } = useQuery({
+    queryKey: SESION_KEY,
+    queryFn: getSesion,
+    staleTime: Infinity,
+  });
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setUser(toAuthUser(data.session?.user ?? null));
-      setLoading(false);
-    });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(toAuthUser(session?.user ?? null));
-    });
-
-    return () => listener.subscription.unsubscribe();
-  }, []);
-
-  const login = async (email: string, password: string): Promise<LoginResult> => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
-      return { success: false, error: error.message };
+  const login = async (usuario: string, password: string): Promise<LoginResult> => {
+    try {
+      qc.setQueryData(SESION_KEY, await iniciarSesion(usuario, password));
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: extractError(err) };
     }
-    return { success: true };
   };
 
   const logout = async () => {
-    await supabase.auth.signOut();
-    navigate('/login', { replace: true });
+    try {
+      await cerrarSesion();
+    } catch (err) {
+      // La cookie seguiría sirviendo: no se puede decir que salió.
+      window.alert(`No se pudo cerrar la sesión: ${extractError(err)}`);
+      return;
+    }
+    // Sin sesión, PrivateRoute lleva al ingreso. Los demás datos se borran para
+    // que no los vea quien entre después.
+    qc.setQueryData(SESION_KEY, null);
+    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== SESION_KEY[0] });
   };
 
   return {
     user,
-    loading,
+    loading: isPending,
     login,
     logout,
     isAuthenticated: !!user,
-    esAdmin: user?.role === 'admin',
+    esAdmin: user?.rol === 'admin',
   };
 }

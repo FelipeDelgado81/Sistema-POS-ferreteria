@@ -28,7 +28,7 @@ export default function Navbar() {
         
         <div className="flex items-center space-x-3 pl-4 border-l border-asr-border">
           <div className="text-right hidden sm:block">
-            <div className="text-sm font-medium text-asr-text">{user?.name || 'Admin'}</div>
+            <div className="text-sm font-medium text-asr-text">{user?.nombre}</div>
             <div className="text-xs text-asr-muted">Caja 01</div>
           </div>
           <div className="h-9 w-9 rounded-full bg-blue-100 flex items-center justify-center border border-blue-200 shadow-sm">

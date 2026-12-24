@@ -71,7 +71,7 @@ router.post(
       req.params.id,
       monto,
       notas,
-      req.user?.name || req.user?.email || null,
+      req.user?.name,
     ]);
 
     const fiado = await consultarUna(`${SELECT_FIADOS} where f.id = $1`, [req.params.id], 'Fiado no encontrado');

@@ -8,7 +8,7 @@ El proyecto esta en fase de MVP frontend. La navegacion principal, layout y pant
 
 Modulos disponibles:
 
-- Login conectado a API propia con JWT temporal.
+- Login propio: usuarios y contraseñas en la base local, con rol de administrador o vendedor.
 - Dashboard con metricas y graficos simulados.
 - Inventario con CRUD local, filtros, alertas de stock e ingreso de mercaderia.
 - POS con carrito, busqueda, precio minorista/mayorista, pago efectivo/tarjeta simulado y calculo de vuelto.
@@ -27,7 +27,7 @@ Modulos disponibles:
 - Recharts
 - Lucide React
 - Vitest + Testing Library
-- Supabase SDK instalado para futuras integraciones
+- Express 5 y PostgreSQL 17
 - `@react-pdf/renderer` instalado para comprobantes PDF
 
 ## Requisitos
@@ -54,26 +54,26 @@ La app se ejecuta en el puerto que indique Vite en consola.
 Frontend + API local, en dos terminales:
 
 ```bash
-npx tsx watch --env-file=.env.local server/index.ts
+npm run dev:api
 ```
 
 ```bash
 npm run dev:web
 ```
 
-En `.env.local` usa `VITE_API_URL=http://localhost:3001/api` y
-`CORS_ORIGINS=http://localhost:5173`.
+Vite reenvía `/api` a la API, así que el navegador usa una sola dirección.
 
 Base de datos local (PostgreSQL 17), una sola vez:
 
 ```bash
 createuser --pwprompt ferreteria
 createdb --owner=ferreteria --template=template0 --encoding=UTF8 --locale-provider=icu --icu-locale=es-CL ferreteria
-psql -d ferreteria -f supabase/roles-locales.sql
-psql -h localhost -U ferreteria -d ferreteria -v ON_ERROR_STOP=1 -f supabase/schema.sql
+psql -h localhost -U ferreteria -d ferreteria -v ON_ERROR_STOP=1 -f db/schema.sql
 ```
 
 La clave elegida va en `DATABASE_URL`, dentro de `.env.local`.
+
+Si la base ya existía, aplica solo las migraciones nuevas de `db/migrations`.
 
 Para preparar variables locales:
 
@@ -83,14 +83,13 @@ cp .env.example .env.local
 
 No subir archivos `.env.local` ni secretos reales al repositorio.
 
-Credenciales temporales de la API:
+Para crear el primer administrador, o recuperar el acceso si olvidó su contraseña:
 
-```txt
-Email: admin@ferresys.cl
-Password: admin123
+```bash
+npm run crear-admin
 ```
 
-Estas credenciales se leen desde `APP_USERS_JSON` y deben reemplazarse por autenticacion real antes de produccion.
+Los demás usuarios se crean desde el sistema, en la pantalla Usuarios.
 
 ## Scripts
 
@@ -136,7 +135,7 @@ src/
 
 1. Mantener lint, tests y build en verde.
 2. Documentar variables de entorno futuras en `.env.example`.
-3. Crear schema inicial de Supabase.
+3. Instalar la base y la API como servicio en Windows.
 4. Probar la API localmente.
 5. Conectar inventario a datos reales.
 6. Conectar POS a ventas reales con descuento de stock atomico.

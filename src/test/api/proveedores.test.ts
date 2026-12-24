@@ -2,15 +2,14 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { base } from './pgFalso';
-import { consultas, reiniciar } from './supabaseFalso';
+import { COOKIE, reiniciar } from './sesionPrueba';
 import { createApp } from '../../../server/app';
 
-vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
 vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
 const llamar = (metodo: 'get' | 'post' | 'put' | 'delete', ruta: string, body?: object) => {
-  const req = request(app)[metodo](`/api${ruta}`).set('Authorization', 'Bearer token');
+  const req = request(app)[metodo](`/api${ruta}`).set('Cookie', COOKIE);
   return body ? req.send(body) : req;
 };
 const NO_EXISTE = '00000000-0000-0000-0000-000000000000';
@@ -18,8 +17,7 @@ const acme = { razonSocial: 'Acme', rut: '76.123.456-9', contacto: 'Eva', telefo
 const crear = async (cambios = {}) => (await llamar('post', '/proveedores', { ...acme, ...cambios })).body;
 
 beforeEach(async () => {
-  reiniciar();
-  vi.stubEnv('DATABASE_URL', 'postgres://prueba');
+  await reiniciar();
   await base.db.exec('truncate proveedores, compras cascade');
 });
 
@@ -31,7 +29,6 @@ it('GET /api/categorias entrega las categorías ordenadas', async () => {
     'Construcción', 'Eléctrico', 'Herramientas', 'Pintura', 'Plomería',
   ]);
   expect(body[0]).toEqual({ id: expect.any(String), name: 'Construcción' });
-  expect(consultas).toEqual([]);
 });
 
 describe('/api/proveedores', () => {

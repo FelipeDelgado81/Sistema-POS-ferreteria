@@ -2,16 +2,15 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { base } from './pgFalso';
-import { consultas, reiniciar, rpc, usarRol } from './supabaseFalso';
+import { COOKIE, reiniciar, usarRol } from './sesionPrueba';
 import { createApp } from '../../../server/app';
 
-vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
 vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
 const NO_EXISTE = '00000000-0000-0000-0000-000000000000';
 const llamar = (metodo: 'get' | 'post' | 'put' | 'delete', ruta: string, body?: object) => {
-  const req = request(app)[metodo](`/api${ruta}`).set('Authorization', 'Bearer token');
+  const req = request(app)[metodo](`/api${ruta}`).set('Cookie', COOKIE);
   return body ? req.send(body) : req;
 };
 
@@ -29,9 +28,8 @@ const vender = (cambios = {}) => llamar('post', '/ventas', venta(cambios));
 const stock = async () => (await base.filas<{ stock: number }>('select stock from productos'))[0].stock;
 
 beforeEach(async () => {
-  reiniciar();
-  usarRol('seller');
-  vi.stubEnv('DATABASE_URL', 'postgres://prueba');
+  await reiniciar();
+  await usarRol('seller');
   await base.db.exec('truncate productos, clientes, ventas, caja_diaria cascade; insert into caja_diaria default values');
   productoId = await base.insertar(
     `insert into productos (codigo_barra, nombre, stock, precio_venta_minorista, precio_venta_mayorista)
@@ -74,8 +72,6 @@ describe('POST /api/ventas', () => {
     expect(await base.filas('select usuario_id from ventas')).toEqual([
       { usuario_id: '11111111-1111-1111-1111-111111111111' },
     ]);
-    expect(rpc).not.toHaveBeenCalled();
-    expect(consultas).toEqual([]);
   });
 
   it('una venta fiada queda como deuda del cliente', async () => {
@@ -101,7 +97,7 @@ describe('POST /api/ventas', () => {
   });
 
   it('rechaza un descuento que no es número, aunque sea administrador', async () => {
-    usarRol('admin');
+    await usarRol('admin');
     const res = await vender({ descuentoTipo: 'percent', descuentoValor: 'x', totalEsperado: undefined });
     expect(res.status).toBe(400);
     expect(await base.contar('ventas')).toBe(0);
@@ -126,7 +122,7 @@ describe('POST /api/ventas', () => {
     expect((await vender(conDescuento)).status).toBe(403);
     expect(await stock()).toBe(10);
 
-    usarRol('admin');
+    await usarRol('admin');
     expect((await vender(conDescuento)).status).toBe(201);
   });
 });
@@ -164,7 +160,7 @@ describe('GET /api/ventas', () => {
 
 it('anular devuelve el stock y guarda el motivo y quién fue', async () => {
   const { id } = (await vender()).body;
-  usarRol('admin');
+  await usarRol('admin');
   const res = await llamar('post', `/ventas/${id}/anular`, { motivo: ' Error ' });
   expect(res.status).toBe(200);
   expect(res.body).toMatchObject({ id, estado: 'anulada', items: [{ cantidad: 2 }] });

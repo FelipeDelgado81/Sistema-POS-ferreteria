@@ -2,10 +2,9 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { base } from './pgFalso';
-import { reiniciar } from './supabaseFalso';
+import { COOKIE, reiniciar } from './sesionPrueba';
 import { createApp } from '../../../server/app';
 
-vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
 vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
@@ -13,9 +12,9 @@ const NO_EXISTE = '00000000-0000-0000-0000-000000000000';
 let proveedorId: string;
 let productoId: string;
 
-const get = () => request(app).get('/api/ingresos').set('Authorization', 'Bearer token');
+const get = () => request(app).get('/api/ingresos').set('Cookie', COOKIE);
 const post = (body: unknown) =>
-  request(app).post('/api/ingresos').set('Authorization', 'Bearer token').send(body as object);
+  request(app).post('/api/ingresos').set('Cookie', COOKIE).send(body as object);
 const ingreso = (cambios = {}) => ({
   proveedorId,
   fecha: '2026-05-20',
@@ -26,8 +25,7 @@ const ingreso = (cambios = {}) => ({
 });
 
 beforeEach(async () => {
-  reiniciar();
-  vi.stubEnv('DATABASE_URL', 'postgres://prueba');
+  await reiniciar();
   await base.db.exec('truncate proveedores, productos, compras cascade');
   proveedorId = await base.insertar(
     "insert into proveedores (razon_social) values ('Proveedor Uno') returning id",
