@@ -14,6 +14,7 @@ import cajaRouter from './routes/caja';
 import fiadosRouter from './routes/fiados';
 import dashboardRouter from './routes/dashboard';
 import reportesRouter from './routes/reportes';
+import respaldoRouter from './routes/respaldo';
 
 const noEncontrado: RequestHandler = (_req, res) => {
   res.status(404).json({ error: 'Ruta no encontrada' });
@@ -40,6 +41,7 @@ export function createApp(web = WEB): Express {
   app.use('/api/fiados', fiadosRouter);
   app.use('/api/dashboard', dashboardRouter);
   app.use('/api/reportes', reportesRouter);
+  app.use('/api/respaldo', respaldoRouter);
   app.use('/api', noEncontrado);
 
   // Los archivos de /assets cambian de nombre en cada versión, así que se pueden

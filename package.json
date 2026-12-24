@@ -9,6 +9,8 @@
     "dev:api": "tsx watch --env-file=.env.local server/index.ts",
     "preparar-base": "tsx server/prepararBase.ts",
     "crear-admin": "tsx --env-file=.env.local server/crearAdmin.ts",
+    "respaldar": "tsx --env-file=.env.local server/respaldar.ts",
+    "restaurar": "tsx --env-file=.env.local server/restaurar.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

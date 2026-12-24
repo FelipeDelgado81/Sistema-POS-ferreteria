@@ -6,10 +6,13 @@ param([switch]$SinAdministrador)  # Solo para la prueba automática, que no pued
 
 $ErrorActionPreference = 'Stop'
 $tarea = 'Ferreteria POS'
+$tareaRespaldo = 'Ferreteria POS - Respaldo'
 # No usar localhost: Windows prueba primero por IPv6, donde el sistema no escucha,
 # y pierde unos 2 segundos en cada conexión.
 $url = 'http://127.0.0.1:3001'
 $carpeta = Split-Path -Parent $PSScriptRoot
+# La misma que usa server/lib/respaldo.ts.
+$respaldos = Join-Path (Split-Path -Parent $carpeta) 'ferreteria-respaldos'
 Set-Location $carpeta
 
 function Paso([string]$texto) { Write-Host "`n== $texto" -ForegroundColor Cyan }
@@ -36,18 +39,33 @@ if ($anterior) {
   $anterior | Stop-ScheduledTask
   Start-Sleep -Seconds 3
 }
+$respaldoAnterior = Get-ScheduledTask -TaskName $tareaRespaldo -ErrorAction SilentlyContinue
+if ($respaldoAnterior) {
+  $respaldoAnterior | Disable-ScheduledTask | Out-Null
+  $respaldoAnterior | Stop-ScheduledTask
+}
+
+# Los SID son iguales en cualquier idioma de Windows.
+$administradores = '*S-1-5-32-544'; $sistema = '*S-1-5-18'; $servicio = '*S-1-5-19'
 
 try {
   Paso 'Descargando los componentes'
   Comando { npm.cmd ci --no-audit --no-fund }
   Paso 'Preparando las pantallas'
   Comando { npm.cmd run build }
+  # Los respaldos tienen los datos de los clientes: que no los lean las demás cuentas.
+  New-Item -ItemType Directory -Force $respaldos | Out-Null
+  Comando { icacls $respaldos /inheritance:r /grant:r "${administradores}:(OI)(CI)F" "${sistema}:(OI)(CI)F" "${servicio}:(OI)(CI)M" | Out-Null }
+  if ($anterior) {
+    Paso 'Respaldando los datos antes de actualizar'
+    npm.cmd run --silent respaldar
+    # 2: el respaldo se hizo, pero falta la segunda copia, por ejemplo sin el pendrive.
+    if ($LASTEXITCODE -notin 0, 2) { throw 'No se pudo respaldar, así que no se actualizó la base.' }
+  }
   Paso 'Preparando la base de datos'
   Comando { npm.cmd run --silent preparar-base }
 
   Paso 'Dejando el sistema encendido junto con Windows'
-  # Los SID son iguales en cualquier idioma de Windows.
-  $administradores = '*S-1-5-32-544'; $sistema = '*S-1-5-18'; $servicio = '*S-1-5-19'
   # .env.local tiene la clave de la base: que no la lean las demás cuentas.
   Comando { icacls .env.local /inheritance:r /grant:r "${administradores}:F" "${sistema}:F" "${servicio}:R" | Out-Null }
   New-Item -ItemType Directory -Force logs | Out-Null
@@ -62,15 +80,26 @@ try {
   )
   $opciones = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-  Register-ScheduledTask -TaskName $tarea -Action $accion -Trigger $inicios -Settings $opciones `
-    -Principal (New-ScheduledTaskPrincipal -UserId $cuenta -LogonType ServiceAccount) -Force | Out-Null
+  $principal = New-ScheduledTaskPrincipal -UserId $cuenta -LogonType ServiceAccount
+  Register-ScheduledTask -TaskName $tarea -Action $accion -Trigger $inicios -Settings $opciones -Principal $principal -Force | Out-Null
+
+  Paso 'Programando el respaldo de los datos'
+  # Cada hora, sobre el archivo del mismo día: no depende de que el computador
+  # esté encendido a una hora fija.
+  $accion = New-ScheduledTaskAction -Execute "$PSScriptRoot\respaldo.cmd" -Argument "`"$($node.Source)`"" -WorkingDirectory $carpeta
+  $cadaHora = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)
+  $opciones = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 30) `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+  Register-ScheduledTask -TaskName $tareaRespaldo -Action $accion -Trigger $cadaHora -Settings $opciones -Principal $principal -Force | Out-Null
 }
 catch {
   # Que un problema al actualizar no deje la ferretería sin sistema, si aún puede partir.
   if ($anterior) { $anterior | Enable-ScheduledTask | Out-Null }
+  if ($respaldoAnterior) { $respaldoAnterior | Enable-ScheduledTask | Out-Null }
   throw
 }
 Start-ScheduledTask -TaskName $tarea
+Start-ScheduledTask -TaskName $tareaRespaldo
 
 $listo = $false
 foreach ($intento in 1..30) {
@@ -87,3 +116,4 @@ if (-not $SinAdministrador) {
 }
 
 Write-Host "`nListo. Abre el acceso directo Ferretería del escritorio, o entra a $url" -ForegroundColor Green
+Write-Host "Los respaldos quedan en $respaldos"

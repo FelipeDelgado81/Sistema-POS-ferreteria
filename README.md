@@ -72,6 +72,13 @@ npm run preparar-base
 La primera vez crea la base y guarda su clave en `.env.local`. Después de bajar cambios, aplica las
 migraciones nuevas de `db/migrations`. Con PostgreSQL de Homebrew, antepón `PGUSER=$(whoami)`.
 
+Para probar el respaldo y la restauración con un PostgreSQL de verdad, indica uno de prueba. Crea su propia
+base y la borra al final:
+
+```bash
+PRUEBA_PG=postgres://postgres:clave@localhost:5432/postgres npm run test:run
+```
+
 Para instalarlo en la ferretería, sigue [instalacion/LEEME.md](instalacion/LEEME.md).
 
 No subir archivos `.env.local` ni secretos reales al repositorio.
@@ -128,10 +135,9 @@ src/
 
 1. Mantener lint, tests y build en verde.
 2. Documentar variables de entorno futuras en `.env.example`.
-3. Agregar el respaldo diario de la base.
-4. Probar la API localmente.
-5. Conectar inventario a datos reales.
-6. Conectar POS a ventas reales con descuento de stock atomico.
+3. Probar la API localmente.
+4. Conectar inventario a datos reales.
+5. Conectar POS a ventas reales con descuento de stock atomico.
 
 ## Alcance del MVP
 
