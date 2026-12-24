@@ -35,6 +35,7 @@ const SOLO_ADMIN = [
   ['delete', '/api/proveedores/p1'],
   ['delete', '/api/clientes/c1'],
   ['get', '/api/reportes'],
+  ['get', '/api/panel'],
   ['get', '/api/usuarios'],
   ['get', '/api/respaldo'],
   ['post', '/api/usuarios'],

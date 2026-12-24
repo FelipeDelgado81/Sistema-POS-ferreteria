@@ -14,6 +14,7 @@ import cajaRouter from './routes/caja';
 import fiadosRouter from './routes/fiados';
 import dashboardRouter from './routes/dashboard';
 import reportesRouter from './routes/reportes';
+import panelRouter from './routes/panel';
 import respaldoRouter from './routes/respaldo';
 
 const noEncontrado: RequestHandler = (_req, res) => {
@@ -41,6 +42,7 @@ export function createApp(web = WEB): Express {
   app.use('/api/fiados', fiadosRouter);
   app.use('/api/dashboard', dashboardRouter);
   app.use('/api/reportes', reportesRouter);
+  app.use('/api/panel', panelRouter);
   app.use('/api/respaldo', respaldoRouter);
   app.use('/api', noEncontrado);
 
