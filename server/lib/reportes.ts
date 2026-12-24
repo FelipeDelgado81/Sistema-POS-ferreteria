@@ -1,7 +1,8 @@
 // Resolución de periodos y agrupamiento temporal para los reportes.
 // Todos los cálculos de fecha usan la zona horaria de la ferretería para que
 // "hoy", "este mes", etc. coincidan con el horario local aunque el servidor
-// (Vercel) corra en UTC.
+// corra en UTC.
+import { etiquetaDia, sumarDias } from './fechas';
 
 const TIME_ZONE = 'America/Santiago';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -21,7 +22,6 @@ interface SantiagoParts {
   day: string;
   hour: string;
   dateKey: string;
-  monthKey: string;
 }
 
 function pad(n: number): string {
@@ -51,16 +51,7 @@ function santiagoParts(date: Date): SantiagoParts {
     day,
     hour,
     dateKey: `${year}-${month}-${day}`,
-    monthKey: `${year}-${month}`,
   };
-}
-
-function weekdayLabel(date: Date): string {
-  const raw = new Intl.DateTimeFormat('es-CL', { timeZone: TIME_ZONE, weekday: 'short' }).format(
-    date,
-  );
-  const clean = raw.replace('.', '');
-  return clean.charAt(0).toUpperCase() + clean.slice(1);
 }
 
 export interface Bucket {
@@ -73,7 +64,8 @@ export interface PeriodoResuelto {
   // margen y luego se filtra por bucket, así no hay errores de borde por TZ.
   desdeIso: string;
   buckets: Bucket[];
-  keyOf: (fecha: string) => string;
+  // Formato de `to_char` con que PostgreSQL arma la misma clave de los buckets.
+  formato: string;
 }
 
 export function resolvePeriodo(periodo: ReportePeriodo, now: Date): PeriodoResuelto {
@@ -89,23 +81,20 @@ export function resolvePeriodo(periodo: ReportePeriodo, now: Date): PeriodoResue
       return {
         desdeIso: new Date(now.getTime() - 2 * DAY_MS).toISOString(),
         buckets,
-        keyOf: (fecha) => {
-          const sp = santiagoParts(new Date(fecha));
-          return `${sp.dateKey} ${sp.hour}`;
-        },
+        formato: 'YYYY-MM-DD HH24',
       };
     }
 
     case 'semana': {
       const buckets: Bucket[] = [];
       for (let i = 6; i >= 0; i--) {
-        const d = new Date(now.getTime() - i * DAY_MS);
-        buckets.push({ key: santiagoParts(d).dateKey, label: weekdayLabel(d) });
+        const key = sumarDias(p.dateKey, -i);
+        buckets.push({ key, label: etiquetaDia(key) });
       }
       return {
         desdeIso: new Date(now.getTime() - 9 * DAY_MS).toISOString(),
         buckets,
-        keyOf: (fecha) => santiagoParts(new Date(fecha)).dateKey,
+        formato: 'YYYY-MM-DD',
       };
     }
 
@@ -118,7 +107,7 @@ export function resolvePeriodo(periodo: ReportePeriodo, now: Date): PeriodoResue
       return {
         desdeIso: new Date(now.getTime() - 33 * DAY_MS).toISOString(),
         buckets,
-        keyOf: (fecha) => santiagoParts(new Date(fecha)).dateKey,
+        formato: 'YYYY-MM-DD',
       };
     }
 
@@ -138,7 +127,7 @@ export function resolvePeriodo(periodo: ReportePeriodo, now: Date): PeriodoResue
       return {
         desdeIso: new Date(now.getTime() - 95 * DAY_MS).toISOString(),
         buckets,
-        keyOf: (fecha) => santiagoParts(new Date(fecha)).monthKey,
+        formato: 'YYYY-MM',
       };
     }
 
@@ -151,14 +140,8 @@ export function resolvePeriodo(periodo: ReportePeriodo, now: Date): PeriodoResue
       return {
         desdeIso: new Date(now.getTime() - 370 * DAY_MS).toISOString(),
         buckets,
-        keyOf: (fecha) => santiagoParts(new Date(fecha)).monthKey,
+        formato: 'YYYY-MM',
       };
     }
   }
-}
-
-// Normaliza una relación de Supabase que puede venir como objeto o como array.
-export function relacionUno<T = Record<string, any>>(value: unknown): T | null {
-  if (Array.isArray(value)) return (value[0] as T) ?? null;
-  return (value as T) ?? null;
 }
