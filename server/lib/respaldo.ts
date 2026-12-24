@@ -139,3 +139,22 @@ export async function respaldar({ url, carpeta = CARPETA, copia, ahora = new Dat
   }
   return archivo;
 }
+
+// Dos días: un domingo cerrado no debe dar una falsa alarma el lunes.
+const ATRASO_MS = 48 * 60 * 60 * 1000;
+
+const formatoDia = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', dateStyle: 'long' });
+
+// Lo que debe saber el administrador, o null si está todo al día.
+export function avisoRespaldo(estado: Estado | null, ahora = new Date()): string | null {
+  const atrasado = (fecha: string) => ahora.getTime() - new Date(fecha).getTime() > ATRASO_MS;
+  const dia = (fecha: string) => formatoDia.format(new Date(fecha));
+
+  if (!estado) return 'Todavía no hay ningún respaldo de los datos.';
+  if (atrasado(estado.ultimo)) return `Los datos no se respaldan desde el ${dia(estado.ultimo)}.`;
+  if (estado.copia && (!estado.copia.ultima || atrasado(estado.copia.ultima))) {
+    const desde = estado.copia.ultima ? ` desde el ${dia(estado.copia.ultima)}` : '';
+    return `La segunda copia del respaldo no se hace${desde}. Revisa que el pendrive esté conectado.`;
+  }
+  return null;
+}
