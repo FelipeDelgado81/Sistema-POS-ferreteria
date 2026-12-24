@@ -142,10 +142,18 @@ describe('POST /api/ventas', () => {
   });
 
   it('sin stock suficiente no guarda nada', async () => {
-    const res = await vender({ items: [{ productoId, cantidad: 11 }], totalEsperado: 9900 });
+    const res = await vender({ items: [{ productoId, cantidad: 11 }], totalEsperado: 9900, montoRecibido: 9900 });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('Stock insuficiente para Martillo');
     expect(await base.contar('ventas')).toBe(0);
+  });
+
+  it('un vendedor puede vender sin stock si lo confirma', async () => {
+    const res = await vender({ items: [{ productoId, cantidad: 11, sinStock: true }], totalEsperado: 9900, montoRecibido: 9900 });
+    expect(res.status).toBe(201);
+    expect(await stock()).toBe(-1);
+    const [producto] = (await llamar('get', '/productos')).body;
+    expect(producto.porContar).toEqual({ cantidad: 1, desde: expect.any(String) });
   });
 
   it('con la caja cerrada no se puede vender', async () => {

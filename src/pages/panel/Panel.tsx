@@ -70,7 +70,7 @@ export default function Panel() {
             vacio="Ningún producto bajo su mínimo"
             filas={inventario.porReponer.map((p) => [
               p.nombre, `Mínimo ${formatearCantidad(p.minimo, p.unidad)}`,
-              p.stock === 0 ? 'Agotado' : `Quedan ${formatearCantidad(p.stock, p.unidad)}`,
+              p.stock <= 0 ? 'Agotado' : `Quedan ${formatearCantidad(p.stock, p.unidad)}`,
             ])}
           />
         </Tarjeta>

@@ -15,7 +15,7 @@ export default function AjusteStockModal({ producto, onClose }: AjusteStockModal
   // El stock que vio la persona al contar. Si cambia antes de guardar, el
   // servidor rechaza el ajuste para no pisar una venta.
   const [stockVisto] = useState(producto.stock);
-  const [contado, setContado] = useState(String(producto.stock));
+  const [contado, setContado] = useState(producto.porContar ? '' : String(producto.stock));
   const [motivo, setMotivo] = useState('');
   const ajustar = useAjustarStock();
 
@@ -33,6 +33,13 @@ export default function AjusteStockModal({ producto, onClose }: AjusteStockModal
         <p className="text-sm text-slate-600">
           <span className="font-medium text-slate-900">{producto.name}</span> · stock en el sistema: {formatearCantidad(stockVisto, producto.unidad)}
         </p>
+        {producto.porContar && (
+          <p className="rounded-lg border border-violet-200 bg-violet-50 px-4 py-2.5 text-sm text-violet-900">
+            Desde el {new Date(producto.porContar.desde).toLocaleDateString('es-CL')} se vendieron{' '}
+            {formatearCantidad(producto.porContar.cantidad, producto.unidad)} que no figuraban en el stock. Cuenta lo que hay
+            en el estante y escríbelo aquí.
+          </p>
+        )}
         <div>
           <label htmlFor="ajuste-contado" className="block text-sm font-medium text-slate-700 mb-1">
             Stock contado

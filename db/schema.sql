@@ -30,7 +30,8 @@ create table if not exists productos (
   precio_venta_minorista numeric(12, 2) not null default 0 check (precio_venta_minorista >= 0),
   precio_venta_mayorista numeric(12, 2) not null default 0 check (precio_venta_mayorista >= 0),
   unidad text not null default 'unidad' check (unidad in ('unidad', 'metro', 'kilo', 'litro')),
-  stock numeric(12, 3) not null default 0 check (stock >= 0),
+  -- Negativo: se vendió algo que estaba en el estante pero no figuraba.
+  stock numeric(12, 3) not null default 0,
   stock_minimo numeric(12, 3) not null default 0 check (stock_minimo >= 0),
   activo boolean not null default true,
   created_at timestamptz not null default now(),
@@ -99,6 +100,8 @@ create table if not exists detalle_ventas (
   total numeric(12, 2) not null check (total >= 0),
   cantidad_devuelta numeric(12, 3) not null default 0,
   total_devuelto numeric(12, 2) not null default 0,
+  -- Parte de la cantidad que no figuraba en el stock al venderla.
+  sin_stock numeric(12, 3) not null default 0,
   check (cantidad_devuelta between 0 and cantidad)
 );
 
@@ -227,6 +230,7 @@ create index if not exists idx_ventas_fecha on ventas(fecha);
 create index if not exists idx_ventas_estado on ventas(estado);
 create index if not exists idx_detalle_ventas_venta_id on detalle_ventas(venta_id);
 create index if not exists idx_detalle_ventas_producto_id on detalle_ventas(producto_id);
+create index if not exists idx_detalle_ventas_sin_stock on detalle_ventas(producto_id) where sin_stock > 0;
 create index if not exists idx_compras_fecha on compras(fecha);
 create index if not exists idx_compras_proveedor_id on compras(proveedor_id);
 create index if not exists idx_detalle_compras_compra_id on detalle_compras(compra_id);
@@ -243,6 +247,22 @@ create index if not exists idx_caja_diaria_fecha on caja_diaria(fecha);
 create index if not exists idx_movimientos_caja_caja_id on movimientos_caja(caja_id);
 create index if not exists idx_ajustes_stock_producto_id on ajustes_stock(producto_id);
 create index if not exists idx_sesiones_usuario_id on sesiones(usuario_id);
+
+-- Productos vendidos sin stock que nadie ha contado desde entonces.
+create or replace function productos_por_contar()
+returns table (producto_id uuid, cantidad numeric, desde timestamptz) as $$
+  select d.producto_id, sum(d.sin_stock) as cantidad, min(v.fecha) as desde
+  from detalle_ventas d
+  join ventas v on v.id = d.venta_id
+  where d.sin_stock > 0
+    and v.estado = 'completada'
+    and d.cantidad_devuelta < d.cantidad
+    and v.fecha > coalesce((select max(a.created_at) from ajustes_stock a where a.producto_id = d.producto_id), '-infinity')
+  group by d.producto_id;
+$$ language sql stable;
+
+alter function productos_por_contar() set search_path = public;
+revoke execute on function productos_por_contar() from public;
 
 alter table categorias enable row level security;
 alter table proveedores enable row level security;
@@ -328,6 +348,7 @@ declare
   v_en_efectivo numeric := 0;
   v_efectivo numeric := 0;
   v_vuelto numeric := null;
+  v_sin_stock numeric;
 begin
   if jsonb_array_length(p_items) = 0 then
     raise exception 'La venta no contiene productos';
@@ -372,10 +393,6 @@ begin
 
     if v_producto.unidad = 'unidad' and v_cantidad <> trunc(v_cantidad) then
       raise exception '"%" se maneja en unidades enteras', v_producto.nombre;
-    end if;
-
-    if v_producto.stock < v_cantidad then
-      raise exception 'Stock insuficiente para %', v_producto.nombre;
     end if;
 
     -- El precio sale siempre de productos, nunca de lo que envía el navegador.
@@ -473,6 +490,12 @@ begin
       else v_producto.precio_venta_minorista
     end;
 
+    -- Lo que falta en el stock se vende solo si quien atiende confirmó que lo tiene.
+    v_sin_stock := greatest(v_cantidad - greatest(v_producto.stock, 0), 0);
+    if v_sin_stock > 0 and not coalesce((v_item->>'sin_stock')::boolean, false) then
+      raise exception 'Stock insuficiente para %', v_producto.nombre;
+    end if;
+
     update productos
     set stock = stock - v_cantidad
     where id = v_producto.id;
@@ -483,7 +506,8 @@ begin
       cantidad,
       precio_unitario,
       precio_compra_unitario,
-      total
+      total,
+      sin_stock
     )
     values (
       v_venta_id,
@@ -491,7 +515,8 @@ begin
       v_cantidad,
       v_precio_unitario,
       v_producto.precio_compra,
-      round(v_cantidad * v_precio_unitario)
+      round(v_cantidad * v_precio_unitario),
+      v_sin_stock
     );
   end loop;
 

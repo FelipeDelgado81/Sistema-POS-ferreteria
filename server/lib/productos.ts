@@ -10,9 +10,10 @@ const UNIDADES = ['unidad', 'metro', 'kilo', 'litro'];
 // Productos con el nombre de su categoría. `origen` permite leer la fila que
 // devuelve un insert o update.
 export const selectProductos = (origen = 'productos') => `
-  select p.*, c.nombre as categoria
+  select p.*, c.nombre as categoria, r.cantidad as por_contar, r.desde as por_contar_desde
   from ${origen} p
   left join categorias c on c.id = p.categoria_id
+  left join productos_por_contar() r on r.producto_id = p.id
 `;
 
 export function mapProductoFromDb(row: Row) {
@@ -31,6 +32,8 @@ export function mapProductoFromDb(row: Row) {
     stock: Number(row.stock || 0),
     minStock: Number(row.stock_minimo || 0),
     active: row.activo,
+    // Se vendió sin que figurara en el stock y nadie lo ha contado desde entonces.
+    porContar: row.por_contar != null ? { cantidad: Number(row.por_contar), desde: row.por_contar_desde } : null,
   };
 }
 

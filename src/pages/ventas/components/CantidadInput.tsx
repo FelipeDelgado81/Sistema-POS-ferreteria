@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
-import { cantidadValida, leerDecimal, numeroCantidad, redondearCantidad } from '@/lib/cantidades';
+import { cantidadEscrita, leerDecimal, numeroCantidad, redondearCantidad } from '@/lib/cantidades';
 import type { CartItem } from '@/types';
 
 interface CantidadInputProps {
@@ -13,11 +13,11 @@ export default function CantidadInput({ item, onChange }: CantidadInputProps) {
   // Mientras se escribe se respeta el texto («1,» o vacío). Si la cantidad cambió
   // por otro lado, como los botones, manda la cantidad.
   const visible = leerDecimal(texto) === item.quantity ? texto : numeroCantidad(item.quantity);
-  const valida = cantidadValida(item.quantity, item);
+  const valida = cantidadEscrita(item);
 
   const sumar = (paso: number) => {
     const nueva = redondearCantidad(item.quantity + paso);
-    if (nueva > 0 && nueva <= item.stock) onChange(nueva);
+    if (nueva > 0) onChange(nueva);
   };
 
   return (

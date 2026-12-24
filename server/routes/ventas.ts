@@ -57,6 +57,7 @@ router.post(
     const items = payload.items.map((item: Payload) => ({
       producto_id: item.productoId,
       cantidad: item.cantidad,
+      sin_stock: item.sinStock === true,
     }));
 
     const [{ id }] = await consultar(

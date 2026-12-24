@@ -12,7 +12,7 @@ const panel: Panel = {
   productos: [{ nombre: 'Martillo', unidad: 'unidad', cantidad: 1, ventas: 1000, ganancia: 200 }],
   ventasSinCosto: 0,
   fiados: { total: 88123, clientes: 2, atrasado: 99123 },
-  inventario: { valor: 66123, sinCosto: 0, bajoStock: 2, porReponer: [] },
+  inventario: { valor: 66123, sinCosto: 0, bajoStock: 2, porContar: 0, porReponer: [] },
 };
 const ahora = new Date('2026-12-23T18:00:00Z');
 

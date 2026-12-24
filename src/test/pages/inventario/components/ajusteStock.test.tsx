@@ -11,11 +11,11 @@ import { ajustarStock } from '@/services/productosService';
 
 const producto = { ...mockProductos[0], id: 'p1', stock: 12 };
 
-function abrir() {
+function abrir(cambios = {}) {
   const onClose = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <AjusteStockModal producto={producto} onClose={onClose} />
+      <AjusteStockModal producto={{ ...producto, ...cambios }} onClose={onClose} />
     </QueryClientProvider>,
   );
   return onClose;
@@ -37,6 +37,12 @@ describe('AjusteStockModal', () => {
     await completar();
     expect(ajustarStock).toHaveBeenCalledWith('p1', { stockVisto: 12, stockContado: 9, motivo: 'Conteo' });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('si se vendió sin stock, lo explica y pide contar', async () => {
+    abrir({ stock: -2, porContar: { cantidad: 2, desde: '2026-12-23T15:00:00Z' } });
+    expect(screen.getByText(/Desde el 23-12-2026 se vendieron 2 und que no figuraban/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Stock contado')).toHaveValue(null);
   });
 
   it('si falla, muestra el error y sigue abierto', async () => {

@@ -10,7 +10,7 @@ import { CAJA_KEY } from '@/hooks/queries/useCajaQuery';
 import { CLIENTES_KEY } from '@/hooks/queries/useClientesQuery';
 import { FIADOS_KEY } from '@/hooks/queries/useFiadosQuery';
 import { VENTAS_KEY } from '@/hooks/queries/useVentasQuery';
-import { UNIDADES, cantidadValida, formatearCantidad, redondearCantidad } from '@/lib/cantidades';
+import { UNIDADES, cantidadEscrita, formatearCantidad, redondearCantidad } from '@/lib/cantidades';
 import { clp, montoDescuento, redondearEfectivo, totalLinea } from '@/lib/montos';
 import { buscarPorCodigo, filtrarProductos } from './buscarProductos';
 import CantidadInput from './components/CantidadInput';
@@ -25,19 +25,25 @@ import type { Cliente, Producto, CartItem, MedioPago, Descuento } from '@/types'
 // Dibujar miles de botones haría lenta la pantalla en cada tecla.
 const MAX_VISIBLES = 60;
 
+// Lleva más de lo que figura y nadie ha dicho que el producto está.
+const faltaConfirmar = (item: CartItem) => item.quantity > item.stock && !item.sinStock;
+
 const SIN_DESCUENTO: Descuento = { tipo: 'none', valor: 0 };
 
 export default function POS() {
   const qc = useQueryClient();
   const { esAdmin } = useAuth();
   const { data: allProductos = [], isLoading: loadingProductos, isError } = useProductosQuery();
-  const productos = allProductos.filter((p) => p.active && p.stock > 0);
+  // Primero lo que figura con stock. Lo demás también se puede vender, si está en el estante.
+  const activos = allProductos.filter((p) => p.active);
+  const productos = [...activos.filter((p) => p.stock > 0), ...activos.filter((p) => p.stock <= 0)];
 
   const [cartItems, setCart] = useState<CartItem[]>([]);
   // Los precios del carrito siguen a los productos cuando estos se actualizan.
   const cart = cartItems.map((item) => ({
     ...(allProductos.find((p) => p.id === item.id) ?? item),
     quantity: item.quantity,
+    sinStock: item.sinStock,
   }));
   const [searchTerm, setSearchTerm] = useState('');
   const encontrados = filtrarProductos(productos, searchTerm);
@@ -63,12 +69,12 @@ export default function POS() {
     if (!searchTerm.trim()) return;
 
     // Solo un código exacto agrega directo. Por nombre se elige de la lista.
-    const product = buscarPorCodigo(allProductos.filter((p) => p.active), searchTerm);
+    const product = buscarPorCodigo(activos, searchTerm);
 
-    if (product && product.stock > 0) {
+    if (product) {
       elegirProducto(product);
-    } else if (product || encontrados.length === 0) {
-      setErrorMessage(product ? `"${product.name}" no tiene stock` : 'Producto no encontrado');
+    } else if (encontrados.length === 0) {
+      setErrorMessage('Producto no encontrado');
       setTimeout(() => setErrorMessage(''), 2500);
     }
   };
@@ -82,12 +88,8 @@ export default function POS() {
   const addToCart = (product: Producto) => {
     const enCarrito = cartItems.find((item) => item.id === product.id);
     // De un rollo puede quedar menos de un metro: parte con lo que hay.
-    const cantidad = enCarrito ? redondearCantidad(enCarrito.quantity + 1) : Math.min(1, product.stock);
-    if (cantidad > product.stock) {
-      setErrorMessage(`Stock insuficiente para "${product.name}"`);
-      setTimeout(() => setErrorMessage(''), 2500);
-      return;
-    }
+    const primera = product.stock > 0 ? Math.min(1, product.stock) : 1;
+    const cantidad = enCarrito ? redondearCantidad(enCarrito.quantity + 1) : primera;
     if (enCarrito) updateQuantity(product.id, cantidad);
     else setCart((prev) => [...prev, { ...product, quantity: cantidad }]);
   };
@@ -98,13 +100,16 @@ export default function POS() {
     if (cartItems.length === 1) setDescuento(SIN_DESCUENTO);
   };
 
+  const confirmarSinStock = (id: string) =>
+    setCart((prev) => prev.map((item) => (item.id === id ? { ...item, sinStock: true } : item)));
+
   const updateQuantity = (id: string, quantity: number) =>
     setCart((prev) => prev.map((item) => (item.id === id ? { ...item, quantity } : item)));
 
   const precioDe = (p: Producto) => (priceType === 'retail' ? p.priceRetail : p.priceWholesale);
 
   const subtotal = cart.reduce((sum, item) => sum + totalLinea(item.quantity, precioDe(item)), 0);
-  const sePuedeCobrar = cart.length > 0 && !processing && cart.every((item) => cantidadValida(item.quantity, item) && precioDe(item) > 0);
+  const sePuedeCobrar = cart.length > 0 && !processing && cart.every((item) => cantidadEscrita(item) && !faltaConfirmar(item) && precioDe(item) > 0);
 
   const discountAmount = montoDescuento(subtotal, descuento.tipo, descuento.valor);
   const total = subtotal - discountAmount;
@@ -118,6 +123,7 @@ export default function POS() {
       const items = cart.map((item) => ({
         productoId: item.id,
         cantidad: item.quantity,
+        ...(item.sinStock && { sinStock: true }),
       }));
 
       await createVenta({
@@ -222,11 +228,11 @@ export default function POS() {
               </div>
             ) : productos.length === 0 ? (
               <div className="col-span-full flex items-center justify-center py-16 text-slate-400">
-                No hay productos con stock disponible
+                Todavía no hay productos
               </div>
             ) : encontrados.length === 0 ? (
               <div className="col-span-full flex items-center justify-center py-16 text-slate-400">
-                Ningún producto con stock coincide con la búsqueda
+                Ningún producto coincide con la búsqueda
               </div>
             ) : (
               encontrados.slice(0, MAX_VISIBLES).map((product) => (
@@ -239,7 +245,9 @@ export default function POS() {
                   <span className="font-bold text-orange-600">
                     {precioDe(product) > 0 ? `$${precioDe(product).toLocaleString('es-CL')}` : 'Sin precio'}
                   </span>
-                  <span className="text-xs text-slate-400 mt-1">Stock: {formatearCantidad(product.stock, product.unidad)}</span>
+                  <span className={cn('text-xs mt-1', product.stock > 0 ? 'text-slate-400' : 'text-amber-700')}>
+                    {product.stock > 0 ? `Stock: ${formatearCantidad(product.stock, product.unidad)}` : 'Sin stock'}
+                  </span>
                 </button>
               ))
             )}
@@ -294,14 +302,26 @@ export default function POS() {
                           No tiene precio {priceType === 'retail' ? 'de venta' : 'mayorista'}
                         </p>
                       )}
-                      {!cantidadValida(item.quantity, item) && (
+                      {!cantidadEscrita(item) ? (
                         <p className="text-rose-600 text-xs mt-0.5">
-                          {item.quantity > item.stock
-                            ? `Quedan ${formatearCantidad(item.stock, item.unidad)}`
-                            : item.unidad === 'unidad'
-                              ? 'Escribe una cantidad entera'
-                              : 'Escribe una cantidad, con hasta 3 decimales'}
+                          {item.unidad === 'unidad' ? 'Escribe una cantidad entera' : 'Escribe una cantidad, con hasta 3 decimales'}
                         </p>
+                      ) : (
+                        faltaConfirmar(item) && (
+                          <div className="mt-1 text-xs text-amber-800">
+                            <p>
+                              {item.stock > 0
+                                ? `En el sistema figuran solo ${formatearCantidad(item.stock, item.unidad)}.`
+                                : 'En el sistema figura sin stock.'}
+                            </p>
+                            <button
+                              onClick={() => confirmarSinStock(item.id)}
+                              className="mt-1 px-2 py-1 border border-amber-300 bg-amber-50 hover:bg-amber-100 rounded-md font-medium"
+                            >
+                              Está aquí, vender igual
+                            </button>
+                          </div>
+                        )
                       )}
                     </div>
                     <div className="flex flex-col items-end gap-2">
