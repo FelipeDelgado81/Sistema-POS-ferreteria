@@ -6,6 +6,7 @@ import Panel from './pages/panel/Panel';
 import Inventario from './pages/inventario/Inventario';
 import POS from './pages/ventas/POS';
 import Historial from './pages/ventas/Historial';
+import Cotizaciones from './pages/cotizaciones/Cotizaciones';
 import Clientes from './pages/clientes/Clientes';
 import Proveedores from './pages/proveedores/Proveedores';
 import Caja from './pages/caja/Caja';
@@ -49,6 +50,7 @@ function App() {
         <Route path="inventario" element={<Inventario />} />
         <Route path="ventas" element={<POS />} />
         <Route path="historial" element={<Historial />} />
+        <Route path="cotizaciones" element={<Cotizaciones />} />
         <Route path="clientes" element={<Clientes />} />
         <Route path="proveedores" element={<Proveedores />} />
         <Route path="caja" element={<Caja />} />

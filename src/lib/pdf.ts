@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { StyleSheet, pdf, type DocumentProps } from '@react-pdf/renderer';
+import { descargar } from './archivos';
 
 // Pesa bastante: se importa solo desde lo que se carga al descargar un PDF.
 
@@ -51,12 +52,5 @@ export const styles = StyleSheet.create({
 });
 
 export async function descargarPdf(documento: ReactElement<DocumentProps>, nombre: string): Promise<void> {
-  const url = URL.createObjectURL(await pdf(documento).toBlob());
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = nombre;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  descargar(await pdf(documento).toBlob(), nombre);
 }

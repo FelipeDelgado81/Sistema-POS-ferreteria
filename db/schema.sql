@@ -105,6 +105,39 @@ create table if not exists detalle_ventas (
   check (cantidad_devuelta between 0 and cantidad)
 );
 
+create table if not exists cotizaciones (
+  id uuid primary key default gen_random_uuid(),
+  numero integer generated always as identity unique,
+  cliente_id uuid references clientes(id) on delete set null,
+  fecha timestamptz not null default now(),
+  -- Último día en que valen los precios.
+  vence date not null,
+  tipo_precio text not null check (tipo_precio in ('minorista', 'mayorista')),
+  subtotal numeric(12, 2) not null check (subtotal >= 0),
+  descuento_tipo text not null default 'none' check (descuento_tipo in ('none', 'percent', 'fixed')),
+  descuento_valor numeric(12, 2) not null default 0 check (descuento_valor >= 0),
+  descuento_monto numeric(12, 2) not null default 0 check (descuento_monto >= 0),
+  total numeric(12, 2) not null check (total >= 0),
+  -- La venta en que terminó. Si esa venta se anula, la cotización se puede volver a usar.
+  venta_id uuid references ventas(id) on delete set null,
+  usuario_id uuid,
+  usuario_nombre text
+);
+
+-- Guarda el nombre y la unidad: el papel que tiene el cliente no cambia aunque cambie el producto.
+create table if not exists detalle_cotizaciones (
+  id uuid primary key default gen_random_uuid(),
+  cotizacion_id uuid not null references cotizaciones(id) on delete cascade,
+  orden integer not null,
+  producto_id uuid references productos(id) on delete set null,
+  nombre text not null,
+  unidad text not null,
+  cantidad numeric(12, 3) not null check (cantidad > 0),
+  precio_unitario numeric(12, 2) not null check (precio_unitario > 0),
+  total numeric(12, 2) not null check (total >= 0),
+  unique (cotizacion_id, producto_id)
+);
+
 create table if not exists compras (
   id uuid primary key default gen_random_uuid(),
   proveedor_id uuid references proveedores(id) on delete set null,
@@ -241,6 +274,9 @@ create index if not exists idx_ventas_estado on ventas(estado);
 create index if not exists idx_detalle_ventas_venta_id on detalle_ventas(venta_id);
 create index if not exists idx_detalle_ventas_producto_id on detalle_ventas(producto_id);
 create index if not exists idx_detalle_ventas_sin_stock on detalle_ventas(producto_id) where sin_stock > 0;
+create index if not exists idx_cotizaciones_cliente_id on cotizaciones(cliente_id);
+create index if not exists idx_cotizaciones_venta_id on cotizaciones(venta_id);
+create index if not exists idx_detalle_cotizaciones_producto_id on detalle_cotizaciones(producto_id);
 create index if not exists idx_compras_fecha on compras(fecha);
 create index if not exists idx_compras_proveedor_id on compras(proveedor_id);
 create index if not exists idx_detalle_compras_compra_id on detalle_compras(compra_id);
@@ -344,7 +380,8 @@ create or replace function procesar_venta(
   p_total_esperado numeric default null,
   p_usuario_id uuid default null,
   p_usuario_nombre text default null,
-  p_monto_tarjeta numeric default null
+  p_monto_tarjeta numeric default null,
+  p_cotizacion_id uuid default null
 )
 returns uuid as $$
 declare
@@ -359,6 +396,8 @@ declare
   v_en_efectivo numeric := 0;
   v_efectivo numeric := 0;
   v_vuelto numeric := null;
+  v_cotizacion cotizaciones%rowtype;
+  v_precios_de uuid := null;
   v_sin_stock numeric;
 begin
   if jsonb_array_length(p_items) = 0 then
@@ -384,6 +423,29 @@ begin
     raise exception 'No hay una caja abierta hoy. Abre la caja antes de vender';
   end if;
 
+  if p_cotizacion_id is not null then
+    -- Bloquearla impide venderla dos veces a la vez.
+    select * into v_cotizacion
+    from cotizaciones
+    where id = p_cotizacion_id
+    for update;
+
+    if not found then
+      raise exception 'Cotización no encontrada';
+    end if;
+
+    if exists (select 1 from ventas where id = v_cotizacion.venta_id and estado = 'completada') then
+      raise exception 'Esta cotización ya se vendió';
+    end if;
+
+    -- Mientras no venza, se respetan los precios cotizados.
+    if v_cotizacion.vence >= (now() at time zone 'America/Santiago')::date
+      and v_cotizacion.tipo_precio = p_tipo_precio
+    then
+      v_precios_de := p_cotizacion_id;
+    end if;
+  end if;
+
   for v_item in select * from jsonb_array_elements(p_items)
   loop
     v_cantidad := (v_item->>'cantidad')::numeric;
@@ -406,11 +468,14 @@ begin
       raise exception '"%" se maneja en unidades enteras', v_producto.nombre;
     end if;
 
-    -- El precio sale siempre de productos, nunca de lo que envía el navegador.
-    v_precio_unitario := case p_tipo_precio
-      when 'mayorista' then v_producto.precio_venta_mayorista
-      else v_producto.precio_venta_minorista
-    end;
+    -- El precio sale siempre de la base, nunca de lo que envía el navegador.
+    v_precio_unitario := coalesce(
+      (select precio_unitario from detalle_cotizaciones where cotizacion_id = v_precios_de and producto_id = v_producto.id),
+      case p_tipo_precio
+        when 'mayorista' then v_producto.precio_venta_mayorista
+        else v_producto.precio_venta_minorista
+      end
+    );
 
     -- Un precio en cero es un dato que falta, no un regalo.
     if v_precio_unitario <= 0 then
@@ -496,10 +561,13 @@ begin
     where id = (v_item->>'producto_id')::uuid
     for update;
 
-    v_precio_unitario := case p_tipo_precio
-      when 'mayorista' then v_producto.precio_venta_mayorista
-      else v_producto.precio_venta_minorista
-    end;
+    v_precio_unitario := coalesce(
+      (select precio_unitario from detalle_cotizaciones where cotizacion_id = v_precios_de and producto_id = v_producto.id),
+      case p_tipo_precio
+        when 'mayorista' then v_producto.precio_venta_mayorista
+        else v_producto.precio_venta_minorista
+      end
+    );
 
     -- Lo que falta en el stock se vende solo si quien atiende confirmó que lo tiene.
     v_sin_stock := greatest(v_cantidad - greatest(v_producto.stock, 0), 0);
@@ -536,11 +604,108 @@ begin
     values (v_venta_id, p_cliente_id, v_total);
   end if;
 
+  update cotizaciones
+  set venta_id = v_venta_id
+  where id = p_cotizacion_id;
+
   return v_venta_id;
 end;
 $$ language plpgsql;
 
-alter function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text, numeric) set search_path = public;
+alter function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text, numeric, uuid) set search_path = public;
+
+-- Una cotización no mueve stock ni dinero, y no necesita la caja abierta.
+create or replace function crear_cotizacion(
+  p_items jsonb,
+  p_tipo_precio text,
+  p_vence date,
+  p_descuento_tipo text default 'none',
+  p_descuento_valor numeric default 0,
+  p_cliente_id uuid default null,
+  p_total_esperado numeric default null,
+  p_usuario_id uuid default null,
+  p_usuario_nombre text default null
+)
+returns uuid as $$
+declare
+  v_item record;
+  v_producto productos%rowtype;
+  v_cotizacion_id uuid;
+  v_precio numeric;
+  v_subtotal numeric := 0;
+  v_descuento_monto numeric := 0;
+begin
+  if p_vence < (now() at time zone 'America/Santiago')::date then
+    raise exception 'La fecha de vencimiento ya pasó';
+  end if;
+
+  insert into cotizaciones (
+    cliente_id, vence, tipo_precio, subtotal, descuento_tipo, descuento_valor, total, usuario_id, usuario_nombre
+  )
+  values (
+    p_cliente_id, p_vence, p_tipo_precio, 0, p_descuento_tipo, p_descuento_valor, 0, p_usuario_id, p_usuario_nombre
+  )
+  returning id into v_cotizacion_id;
+
+  for v_item in
+    select (valor->>'producto_id')::uuid as producto_id, (valor->>'cantidad')::numeric as cantidad, orden
+    from jsonb_array_elements(p_items) with ordinality as i(valor, orden)
+  loop
+    select * into v_producto
+    from productos
+    where id = v_item.producto_id
+    and activo = true;
+
+    if not found then
+      raise exception 'Producto no encontrado: %', v_item.producto_id;
+    end if;
+
+    if v_producto.unidad = 'unidad' and v_item.cantidad <> trunc(v_item.cantidad) then
+      raise exception '"%" se maneja en unidades enteras', v_producto.nombre;
+    end if;
+
+    v_precio := case p_tipo_precio
+      when 'mayorista' then v_producto.precio_venta_mayorista
+      else v_producto.precio_venta_minorista
+    end;
+
+    if v_precio <= 0 then
+      raise exception '"%" no tiene precio %', v_producto.nombre, p_tipo_precio;
+    end if;
+
+    insert into detalle_cotizaciones (
+      cotizacion_id, orden, producto_id, nombre, unidad, cantidad, precio_unitario, total
+    )
+    values (
+      v_cotizacion_id, v_item.orden, v_producto.id, v_producto.nombre, v_producto.unidad, v_item.cantidad,
+      v_precio, round(v_item.cantidad * v_precio)
+    );
+    v_subtotal := v_subtotal + round(v_item.cantidad * v_precio);
+  end loop;
+
+  -- Los mismos cálculos que procesar_venta.
+  if p_descuento_tipo = 'percent' then
+    v_descuento_monto := round(v_subtotal * least(p_descuento_valor, 100) / 100);
+  elsif p_descuento_tipo = 'fixed' then
+    v_descuento_monto := least(round(p_descuento_valor), v_subtotal);
+  end if;
+
+  if p_total_esperado is not null and p_total_esperado <> v_subtotal - v_descuento_monto then
+    raise exception 'Los precios cambiaron. Revisa el total antes de cotizar';
+  end if;
+
+  update cotizaciones
+  set subtotal = v_subtotal,
+      descuento_monto = v_descuento_monto,
+      total = v_subtotal - v_descuento_monto
+  where id = v_cotizacion_id;
+
+  return v_cotizacion_id;
+end;
+$$ language plpgsql;
+
+alter function crear_cotizacion(jsonb, text, date, text, numeric, uuid, numeric, uuid, text) set search_path = public;
+revoke execute on function crear_cotizacion(jsonb, text, date, text, numeric, uuid, numeric, uuid, text) from public;
 
 create or replace function anular_venta(
   p_venta_id uuid,
@@ -1221,7 +1386,7 @@ alter function registrar_ingreso(uuid, jsonb, date, text, text) set search_path 
 -- eso no basta con revocar a cada rol por separado.
 revoke execute on function registrar_ingreso(uuid, jsonb, date, text, text) from public;
 
-revoke execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text, numeric) from public;
+revoke execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text, numeric, uuid) from public;
 revoke execute on function anular_venta(uuid, text, uuid, text, boolean) from public;
 revoke execute on function calcular_devolucion(uuid, jsonb, text) from public;
 revoke execute on function devolver_productos(uuid, jsonb, text, text, uuid, text) from public;

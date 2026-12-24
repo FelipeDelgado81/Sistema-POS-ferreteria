@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Package, ShoppingCart, Receipt, Users, Truck, Wallet, FileBarChart, UserCog } from 'lucide-react';
+import { LayoutDashboard, Package, ShoppingCart, Receipt, Users, Truck, Wallet, FileBarChart, UserCog, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -8,6 +8,7 @@ const navItems = [
   { icon: Package, label: 'Inventario', href: '/inventario' },
   { icon: ShoppingCart, label: 'Punto de Venta', href: '/ventas' },
   { icon: Receipt, label: 'Historial de Ventas', href: '/historial' },
+  { icon: FileText, label: 'Cotizaciones', href: '/cotizaciones' },
   { icon: Users, label: 'Clientes y Fiados', href: '/clientes' },
   { icon: Truck, label: 'Proveedores', href: '/proveedores' },
   { icon: Wallet, label: 'Caja', href: '/caja' },
