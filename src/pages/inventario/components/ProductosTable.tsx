@@ -24,13 +24,14 @@ interface ProductosTableProps {
   onEdit: (p: Producto) => void;
   onDelete: (p: Producto) => void;
   onIngreso: (p: Producto) => void;
+  soloLectura?: boolean;
 }
 
 export default function ProductosTable({
   productos, searchTerm, setSearchTerm,
   selectedCategory, setSelectedCategory, availableCategories,
   showOnlyLowStock, isCategoryMenuOpen, setIsCategoryMenuOpen, categoryMenuRef,
-  onEdit, onDelete, onIngreso,
+  onEdit, onDelete, onIngreso, soloLectura = false,
 }: ProductosTableProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -124,7 +125,7 @@ export default function ProductosTable({
               <th className="px-6 py-4">P. Costo</th>
               <th className="px-6 py-4">P. Retail / Mayor</th>
               <th className="px-6 py-4">Stock</th>
-              <th className="px-6 py-4 text-right">Acciones</th>
+              {!soloLectura && <th className="px-6 py-4 text-right">Acciones</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -169,34 +170,36 @@ export default function ProductosTable({
                   </span>
                   <span className="text-xs text-slate-400 ml-1">und · mín {product.minStock}</span>
                 </td>
-                <td className="px-6 py-4 text-right">
-                  <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity group">
-                    <button
-                      type="button"
-                      onClick={() => onIngreso(product)}
-                      className="p-1.5 text-slate-400 hover:text-emerald-600 rounded-md hover:bg-emerald-50 transition-colors"
-                      title="Ingresar mercadería"
-                    >
-                      <Truck className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onEdit(product)}
-                      className="p-1.5 text-slate-400 hover:text-blue-600 rounded-md hover:bg-blue-50 transition-colors"
-                      title="Editar producto"
-                    >
-                      <Edit className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDelete(product)}
-                      className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
-                      title="Eliminar producto"
-                    >
-                      <Trash className="w-4 h-4" />
-                    </button>
-                  </div>
-                </td>
+                {!soloLectura && (
+                  <td className="px-6 py-4 text-right">
+                    <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity group">
+                      <button
+                        type="button"
+                        onClick={() => onIngreso(product)}
+                        className="p-1.5 text-slate-400 hover:text-emerald-600 rounded-md hover:bg-emerald-50 transition-colors"
+                        title="Ingresar mercadería"
+                      >
+                        <Truck className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onEdit(product)}
+                        className="p-1.5 text-slate-400 hover:text-blue-600 rounded-md hover:bg-blue-50 transition-colors"
+                        title="Editar producto"
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDelete(product)}
+                        className="p-1.5 text-slate-400 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
+                        title="Eliminar producto"
+                      >
+                        <Trash className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </td>
+                )}
               </tr>
             ))}
             {productos.length === 0 && (

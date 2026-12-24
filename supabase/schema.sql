@@ -71,7 +71,9 @@ create table if not exists ventas (
   vuelto numeric(12, 2),
   tipo_documento text not null default 'comprobante_interno',
   numero_dte text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  usuario_id uuid,
+  usuario_nombre text
 );
 
 create table if not exists detalle_ventas (
@@ -150,7 +152,9 @@ create table if not exists devoluciones (
   id uuid primary key default gen_random_uuid(),
   venta_id uuid not null references ventas(id) on delete cascade,
   motivo text,
-  fecha timestamptz not null default now()
+  fecha timestamptz not null default now(),
+  usuario_id uuid,
+  usuario_nombre text
 );
 
 create index if not exists idx_productos_categoria_id on productos(categoria_id);
@@ -217,10 +221,14 @@ for each row execute function set_updated_at();
 create or replace function procesar_venta(
   p_items jsonb,
   p_medio_pago text,
+  p_tipo_precio text default 'minorista',
   p_descuento_tipo text default 'none',
   p_descuento_valor numeric default 0,
   p_cliente_id uuid default null,
-  p_monto_recibido numeric default null
+  p_monto_recibido numeric default null,
+  p_total_esperado numeric default null,
+  p_usuario_id uuid default null,
+  p_usuario_nombre text default null
 )
 returns uuid as $$
 declare
@@ -238,10 +246,13 @@ begin
     raise exception 'La venta no contiene productos';
   end if;
 
+  if p_tipo_precio is null or p_tipo_precio not in ('minorista', 'mayorista') then
+    raise exception 'Tipo de precio inválido';
+  end if;
+
   for v_item in select * from jsonb_array_elements(p_items)
   loop
     v_cantidad := (v_item->>'cantidad')::integer;
-    v_precio_unitario := (v_item->>'precio_unitario')::numeric;
 
     select * into v_producto
     from productos
@@ -261,6 +272,12 @@ begin
       raise exception 'Stock insuficiente para %', v_producto.nombre;
     end if;
 
+    -- El precio sale siempre de productos, nunca de lo que envía el navegador.
+    v_precio_unitario := case p_tipo_precio
+      when 'mayorista' then v_producto.precio_venta_mayorista
+      else v_producto.precio_venta_minorista
+    end;
+
     v_subtotal := v_subtotal + (v_cantidad * v_precio_unitario);
   end loop;
 
@@ -271,6 +288,10 @@ begin
   end if;
 
   v_total := greatest(v_subtotal - v_descuento_monto, 0);
+
+  if p_total_esperado is not null and p_total_esperado <> v_total then
+    raise exception 'Los precios cambiaron. Revisa el total antes de cobrar';
+  end if;
 
   if p_medio_pago = 'efectivo' and p_monto_recibido is not null then
     v_vuelto := greatest(p_monto_recibido - v_total, 0);
@@ -285,7 +306,9 @@ begin
     total,
     medio_pago,
     monto_recibido,
-    vuelto
+    vuelto,
+    usuario_id,
+    usuario_nombre
   )
   values (
     p_cliente_id,
@@ -296,19 +319,25 @@ begin
     v_total,
     p_medio_pago,
     p_monto_recibido,
-    v_vuelto
+    v_vuelto,
+    p_usuario_id,
+    p_usuario_nombre
   )
   returning id into v_venta_id;
 
   for v_item in select * from jsonb_array_elements(p_items)
   loop
     v_cantidad := (v_item->>'cantidad')::integer;
-    v_precio_unitario := (v_item->>'precio_unitario')::numeric;
 
     select * into v_producto
     from productos
     where id = (v_item->>'producto_id')::uuid
     for update;
+
+    v_precio_unitario := case p_tipo_precio
+      when 'mayorista' then v_producto.precio_venta_mayorista
+      else v_producto.precio_venta_minorista
+    end;
 
     update productos
     set stock = stock - v_cantidad
@@ -341,9 +370,14 @@ begin
 end;
 $$ language plpgsql;
 
-alter function procesar_venta(jsonb, text, text, numeric, uuid, numeric) set search_path = public;
+alter function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) set search_path = public;
 
-create or replace function anular_venta(p_venta_id uuid, p_motivo text default null)
+create or replace function anular_venta(
+  p_venta_id uuid,
+  p_motivo text default null,
+  p_usuario_id uuid default null,
+  p_usuario_nombre text default null
+)
 returns void as $$
 declare
   v_detalle record;
@@ -384,12 +418,12 @@ begin
     where id = v_detalle.producto_id;
   end loop;
 
-  insert into devoluciones (venta_id, motivo)
-  values (p_venta_id, p_motivo);
+  insert into devoluciones (venta_id, motivo, usuario_id, usuario_nombre)
+  values (p_venta_id, p_motivo, p_usuario_id, p_usuario_nombre);
 end;
 $$ language plpgsql;
 
-alter function anular_venta(uuid, text) set search_path = public;
+alter function anular_venta(uuid, text, uuid, text) set search_path = public;
 
 create or replace function registrar_abono(
   p_fiado_id uuid,
@@ -564,11 +598,11 @@ alter function registrar_ingreso(uuid, jsonb, date, text, text) set search_path 
 revoke execute on function registrar_ingreso(uuid, jsonb, date, text, text) from public, anon, authenticated;
 grant execute on function registrar_ingreso(uuid, jsonb, date, text, text) to service_role;
 
-revoke execute on function procesar_venta(jsonb, text, text, numeric, uuid, numeric) from public, anon, authenticated;
-revoke execute on function anular_venta(uuid, text) from public, anon, authenticated;
+revoke execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) from public, anon, authenticated;
+revoke execute on function anular_venta(uuid, text, uuid, text) from public, anon, authenticated;
 revoke execute on function registrar_abono(uuid, numeric, text, text) from public, anon, authenticated;
-grant execute on function procesar_venta(jsonb, text, text, numeric, uuid, numeric) to service_role;
-grant execute on function anular_venta(uuid, text) to service_role;
+grant execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) to service_role;
+grant execute on function anular_venta(uuid, text, uuid, text) to service_role;
 grant execute on function registrar_abono(uuid, numeric, text, text) to service_role;
 
 insert into categorias (nombre)

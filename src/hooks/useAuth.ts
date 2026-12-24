@@ -52,5 +52,6 @@ export function useAuth() {
     login,
     logout,
     isAuthenticated: !!user,
+    esAdmin: user?.role === 'admin',
   };
 }

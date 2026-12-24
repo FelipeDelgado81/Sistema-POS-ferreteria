@@ -11,7 +11,7 @@ const MENSAJE_VACIO = {
 interface IngresosPanelProps {
   ingresos: Ingreso[];
   estado: 'pending' | 'error' | 'success';
-  onOpenIngreso: () => void;
+  onOpenIngreso?: () => void;
 }
 
 export default function IngresosPanel({ ingresos, estado, onOpenIngreso }: IngresosPanelProps) {
@@ -22,13 +22,15 @@ export default function IngresosPanel({ ingresos, estado, onOpenIngreso }: Ingre
           <h2 className="text-lg font-semibold text-slate-900">Últimos ingresos</h2>
           <p className="text-sm text-slate-500">Compras registradas a proveedores y su impacto en stock.</p>
         </div>
-        <button
-          type="button"
-          onClick={() => onOpenIngreso()}
-          className="text-sm font-medium text-orange-600 hover:text-orange-700 transition-colors"
-        >
-          Registrar ingreso
-        </button>
+        {onOpenIngreso && (
+          <button
+            type="button"
+            onClick={() => onOpenIngreso()}
+            className="text-sm font-medium text-orange-600 hover:text-orange-700 transition-colors"
+          >
+            Registrar ingreso
+          </button>
+        )}
       </div>
 
       <div className="divide-y divide-slate-100">

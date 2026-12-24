@@ -27,6 +27,7 @@ const ventas: VentaListItem[] = [
     medioPago: 'efectivo',
     estado: 'completada',
     numeroDte: null,
+    vendedorNombre: 'Ana',
   },
   {
     id: 'v2',
@@ -38,6 +39,7 @@ const ventas: VentaListItem[] = [
     medioPago: 'tarjeta',
     estado: 'anulada',
     numeroDte: null,
+    vendedorNombre: 'Ana',
   },
 ];
 

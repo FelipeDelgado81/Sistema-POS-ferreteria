@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { LayoutDashboard, Package, ShoppingCart, Receipt, Users, Truck, Wallet, FileBarChart, Settings } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/hooks/useAuth';
 
 const navItems = [
   { icon: LayoutDashboard, label: 'Dashboard', href: '/dashboard' },
@@ -11,10 +12,11 @@ const navItems = [
   { icon: Users, label: 'Clientes y Fiados', href: '/clientes' },
   { icon: Truck, label: 'Proveedores', href: '/proveedores' },
   { icon: Wallet, label: 'Caja', href: '/caja' },
-  { icon: FileBarChart, label: 'Reportes', href: '/reportes' },
+  { icon: FileBarChart, label: 'Reportes', href: '/reportes', soloAdmin: true },
 ];
 
 export default function Sidebar() {
+  const { esAdmin } = useAuth();
   return (
     <aside className="w-64 bg-asr-primary-dark text-white flex flex-col transition-all duration-300 shadow-xl border-r border-asr-primary-dark">
       <div className="h-16 flex items-center px-6 border-b border-white/10 font-bold text-xl tracking-tight bg-asr-primary">
@@ -25,7 +27,7 @@ export default function Sidebar() {
         <div className="text-xs font-semibold text-white/55 uppercase tracking-wider mb-4 px-3">
           Módulos
         </div>
-        {navItems.map((item) => (
+        {navItems.filter((item) => esAdmin || !item.soloAdmin).map((item) => (
           <NavLink
             key={item.href}
             to={item.href}

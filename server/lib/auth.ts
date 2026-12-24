@@ -5,7 +5,7 @@ import { createHttpError } from './http';
 export interface AuthUser {
   id: string;
   email: string | undefined;
-  role: string;
+  role: 'admin' | 'seller';
   name: string | undefined;
 }
 
@@ -34,10 +34,17 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     }
 
     const { user } = data;
+    const role = user.app_metadata?.role;
+
+    // Sin rol no hay acceso: Supabase puede permitir que cualquiera se registre.
+    if (role !== 'admin' && role !== 'seller') {
+      throw createHttpError(403, 'Tu usuario no tiene un rol asignado');
+    }
+
     req.user = {
       id: user.id,
       email: user.email,
-      role: (user.app_metadata?.role as string) ?? 'seller',
+      role,
       name: (user.user_metadata?.name as string) ?? user.email,
     };
 
@@ -45,4 +52,9 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   } catch (err) {
     next(err);
   }
+}
+
+// Va siempre después de requireAuth.
+export function requireAdmin(req: Request, _res: Response, next: NextFunction): void {
+  next(req.user?.role === 'admin' ? undefined : createHttpError(403, 'Solo un administrador puede hacer esto'));
 }

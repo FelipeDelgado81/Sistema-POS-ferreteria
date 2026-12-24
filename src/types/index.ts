@@ -71,15 +71,19 @@ export interface Proveedor {
 export type MedioPago = 'efectivo' | 'tarjeta' | 'fiado';
 export type DescuentoTipo = 'none' | 'percent' | 'fixed';
 
+export type TipoPrecio = 'minorista' | 'mayorista';
+
 export interface VentaItem {
   productoId: string;
   cantidad: number;
-  precioUnitario: number;
 }
 
 export interface CreateVentaPayload {
   items: VentaItem[];
   medioPago: MedioPago;
+  tipoPrecio: TipoPrecio;
+  // Total que vio el vendedor: si el precio cambió, el servidor rechaza la venta.
+  totalEsperado: number;
   descuentoTipo: DescuentoTipo;
   descuentoValor: number;
   clienteId?: string;
@@ -102,6 +106,7 @@ export interface VentaListItem {
   medioPago: MedioPago;
   estado: VentaEstado;
   numeroDte: string | null;
+  vendedorNombre: string | null;
 }
 
 export interface VentaDetalleItem {

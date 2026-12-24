@@ -1,0 +1,78 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AxiosError, type AxiosResponse } from 'axios';
+import POS from '@/pages/ventas/POS';
+import { mockProductos } from '@/mock/productos';
+
+vi.mock('@/services/productosService', () => ({
+  getProductos: vi.fn(),
+  createProducto: vi.fn(),
+  updateProducto: vi.fn(),
+  deleteProducto: vi.fn(),
+  bulkImportProductos: vi.fn(),
+}));
+vi.mock('@/services/ventasService', () => ({ createVenta: vi.fn() }));
+
+import { getProductos } from '@/services/productosService';
+import { createVenta } from '@/services/ventasService';
+
+const martillo = {
+  ...mockProductos[0],
+  id: 'p1',
+  code: '111',
+  name: 'Martillo',
+  priceRetail: 1000,
+  priceWholesale: 900,
+  stock: 10,
+  active: true,
+};
+
+async function abrir() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <POS />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('button', { name: /Martillo/ });
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(getProductos).mockResolvedValue([martillo]);
+  vi.mocked(createVenta).mockResolvedValue({ id: 'v1' });
+});
+
+describe('POS', () => {
+  it('envía el tipo de precio y el total mostrado, no el precio', async () => {
+    await abrir();
+    await userEvent.click(screen.getByRole('button', { name: 'Mayorista' }));
+    await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Tarjeta/ }));
+
+    await waitFor(() => expect(createVenta).toHaveBeenCalled());
+    expect(vi.mocked(createVenta).mock.calls[0][0]).toMatchObject({
+      items: [{ productoId: 'p1', cantidad: 1 }],
+      tipoPrecio: 'mayorista',
+      totalEsperado: 900,
+    });
+    expect(vi.mocked(createVenta).mock.calls[0][0].items[0]).not.toHaveProperty('precioUnitario');
+  });
+
+  it('si los precios cambiaron, avisa y actualiza el carrito', async () => {
+    const respuesta = { status: 400, data: { error: 'Los precios cambiaron' } } as AxiosResponse;
+    vi.mocked(createVenta).mockRejectedValue(
+      new AxiosError('x', undefined, undefined, undefined, respuesta),
+    );
+    await abrir();
+    await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+    vi.mocked(getProductos).mockResolvedValue([{ ...martillo, priceRetail: 1200 }]);
+    await userEvent.click(screen.getByRole('button', { name: /Tarjeta/ }));
+
+    expect(await screen.findByText('Los precios cambiaron')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText('$1.200').length).toBeGreaterThan(1));
+    expect(screen.queryByText('$1.000')).not.toBeInTheDocument();
+  });
+});

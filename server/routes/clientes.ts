@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../lib/auth';
+import { requireAdmin, requireAuth } from '../lib/auth';
 import { asyncHandler, createHttpError } from '../lib/http';
 import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
@@ -124,6 +124,7 @@ router.put(
 
 router.delete(
   '/:id',
+  requireAdmin,
   asyncHandler(async (req, res) => {
     unwrapSupabaseResult(
       await getSupabaseAdmin().from('clientes').delete().eq('id', req.params.id),

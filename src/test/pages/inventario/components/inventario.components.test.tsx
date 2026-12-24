@@ -150,6 +150,13 @@ describe('ProductosTable', () => {
     expect(onDelete).toHaveBeenCalledWith(mockProductos[0]);
   });
 
+  it('en solo lectura no muestra las acciones', () => {
+    render(<ProductosTable {...tableProps({ soloLectura: true })} />);
+    expect(screen.getByText(mockProductos[0].name)).toBeInTheDocument();
+    expect(screen.queryByText('Acciones')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Ingresar mercadería')).not.toBeInTheDocument();
+  });
+
   it('llama a onIngreso con el producto correcto al hacer clic en el camión', () => {
     const onIngreso = vi.fn();
     const { getAllByTitle } = render(

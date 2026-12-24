@@ -24,6 +24,12 @@ function PrivateRoute({ children }: { children: ReactNode }) {
   return isAuthenticated ? children : <Navigate to="/login" replace />;
 }
 
+function AdminRoute({ children }: { children: ReactNode }) {
+  const { esAdmin, loading } = useAuth();
+  if (loading) return null;
+  return esAdmin ? children : <Navigate to="/ventas" replace />;
+}
+
 function App() {
   return (
     <Routes>
@@ -37,7 +43,7 @@ function App() {
         <Route path="clientes" element={<Clientes />} />
         <Route path="proveedores" element={<Proveedores />} />
         <Route path="caja" element={<Caja />} />
-        <Route path="reportes" element={<Reportes />} />
+        <Route path="reportes" element={<AdminRoute><Reportes /></AdminRoute>} />
       </Route>
     </Routes>
   );

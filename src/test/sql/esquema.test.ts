@@ -44,9 +44,12 @@ describe('schema.sql', () => {
     }
   });
 
-  it('coincide con el resultado de aplicar las migraciones', async () => {
-    const antes = [await base.filas(FUNCIONES), await base.filas(COLUMNAS)];
-    for (const migracion of leerMigraciones()) await base.db.exec(migracion);
-    expect([await base.filas(FUNCIONES), await base.filas(COLUMNAS)]).toEqual(antes);
+  it('es igual a migrar una base existente', async () => {
+    const migrada = await crearBase('src/test/sql/esquema-0002.sql');
+    for (const migracion of leerMigraciones()) await migrada.db.exec(migracion);
+
+    expect(await migrada.filas(FUNCIONES)).toEqual(await base.filas(FUNCIONES));
+    expect(await migrada.filas(COLUMNAS)).toEqual(await base.filas(COLUMNAS));
+    await migrada.db.close();
   });
 });

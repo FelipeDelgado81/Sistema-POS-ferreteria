@@ -33,7 +33,7 @@ async function buildCajaActual(cajaRow: Row | null) {
   const ventas = unwrapSupabaseResult(
     await admin
       .from('ventas')
-      .select('id, fecha, total, medio_pago')
+      .select('id, fecha, total, medio_pago, usuario_nombre')
       .eq('estado', 'completada')
       .gte('fecha', cajaRow.created_at)
       .order('fecha'),
@@ -80,7 +80,7 @@ async function buildCajaActual(cajaRow: Row | null) {
       tipo: ventaLineaTipo(v.medio_pago),
       descripcion: `Venta #${String(v.id).slice(0, 8)}`,
       monto: Number(v.total),
-      usuario: '',
+      usuario: v.usuario_nombre || '',
     })),
     ...movimientos.map((m) => ({
       hora: m.created_at as string,
