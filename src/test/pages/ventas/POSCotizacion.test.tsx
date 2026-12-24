@@ -42,7 +42,8 @@ const pasarAVenta = async (cambios = {}, boton: string | RegExp = 'Pasar a venta
   vi.mocked(getCotizacion).mockResolvedValue({ ...cotizacion, ...cambios });
   await pulsar('Ver cotización N° 12');
   await pulsar(boton);
-  await screen.findByText(/Cotización N° 12/);
+  // El título de la ventana también dice «Cotización N° 12»: se espera la pantalla de venta.
+  await screen.findByText('Carrito de Venta');
 };
 const cobrar = async () => {
   await pulsar(/Tarjeta \(F9\)/);
