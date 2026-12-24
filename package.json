@@ -12,6 +12,7 @@
     "respaldar": "tsx --env-file=.env.local server/respaldar.ts",
     "restaurar": "tsx --env-file=.env.local server/restaurar.ts",
     "celular": "tsx server/celular.ts",
+    "boleta-pruebas": "tsx server/boletaPruebas.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

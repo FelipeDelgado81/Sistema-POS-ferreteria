@@ -146,6 +146,54 @@ paso: la clave cambia y se cierran las entradas anteriores.
 
 Para dejar de enviar, borra de `.env.local` las líneas que empiezan con `RESUMEN_` y reinicia el computador.
 
+## Pruebas de la boleta con el SII
+
+Todavía no es para emitir boletas a clientes. Sirve para que el SII apruebe el sistema: entrega una lista de ventas
+inventadas, el sistema las convierte en boletas firmadas, y se suben a mano a su sitio de pruebas. Este comando
+no se conecta con el SII ni toca las ventas de la ferretería, que sigue emitiendo como hoy.
+
+Los pasos en el sitio del SII los hace el representante legal, con su certificado digital. Si el correo del SII dice
+algo distinto de esta guía, sigue el correo.
+
+**1. Pedir las pruebas**
+
+1. Postular la empresa al [ambiente de pruebas](https://www.sii.cl/servicios_online/1039-postulacion-1184.html), si
+   aún no está habilitada.
+2. [Pedir el set de pruebas de boletas](https://www4.sii.cl/certBolElectDteInternet/?SET=1) y guardar el archivo.
+   El SII habla de 10 a 15 días hábiles de revisión.
+
+**2. Preparar el computador**
+
+En PowerShell como administrador, dentro de `C:\ferreteria-pos`:
+
+```powershell
+npm.cmd run boleta-pruebas
+```
+
+La primera vez pregunta los datos de la ferretería y crea la carpeta `C:\ferreteria-boletas-prueba`. Copia ahí el
+certificado digital (`.pfx` o `.p12`) y el set de pruebas (`.txt`). **No compartas esa carpeta ni la copies al
+pendrive.** La clave del certificado se pide cada vez y no se guarda.
+
+**3. Crear y subir los archivos, todo el mismo día**
+
+Otra empresa contó que tuvo 24 horas desde que bajó los folios, así que no los pidas antes.
+
+1. [Pedir folios de prueba](https://maullin.sii.cl/cvc_cgi/dte/of_solicita_folios) de boleta electrónica, tantos como
+   casos traiga el set, y guardar el archivo en `C:\ferreteria-boletas-prueba\folios`.
+2. Ejecutar otra vez `npm.cmd run boleta-pruebas`. Muestra lo que entendió del set: compáralo con el del SII antes
+   de aceptar.
+3. [Subir los dos archivos](https://maullin.sii.cl/cgi_dte/UPL/DTEauth?1) en el orden que indica, y anotar el número de
+   envío del primero.
+4. [Pedir la revisión](https://www4.sii.cl/certBolElectDteInternet/?SET=2) con ese número.
+
+Si el SII objeta algo, guarda el mensaje completo y no borres la carpeta. Para repetir, pide folios nuevos y ejecuta
+el comando otra vez.
+
+**4. Detenerse ahí**
+
+Con el visto bueno, el SII ofrece hacer la **declaración de cumplimiento**. No la hagas todavía: autoriza al sistema
+a emitir de verdad, y el SII permite un solo sistema de boletas a la vez. Se hace el día acordado para el cambio.
+
 ## Si algo falla
 
 - **La página no abre:** espera un minuto, porque el sistema se vuelve a encender solo. Si sigue igual,

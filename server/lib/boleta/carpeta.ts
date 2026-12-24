@@ -18,6 +18,15 @@ export interface Emision {
 
 const FOLIOS_DE_PRUEBA = 100;
 
+// Los datos de la ferretería, que también usa el set de pruebas.
+export function exigirEmpresa({ emisor, resolucion }: Pick<ConfigBoleta, 'emisor' | 'resolucion'>, archivo: string): void {
+  const falta = (campo: string) => new Error(`Falta «${campo}» en ${archivo}, o no es válido`);
+  for (const campo of ['rut', 'razonSocial', 'giro', 'direccion', 'comuna'] as const) {
+    if (!emisor?.[campo]) throw falta(`emisor.${campo}`);
+  }
+  if (!resolucion?.fecha || !Number.isInteger(resolucion.numero)) throw falta('resolucion');
+}
+
 function leerConfig(carpeta: string): ConfigBoleta {
   let config: ConfigBoleta;
   try {
@@ -28,17 +37,14 @@ function leerConfig(carpeta: string): ConfigBoleta {
   const falta = (campo: string) => new Error(`Falta «${campo}» en config.json, o no es válido`);
   if (Number.isNaN(Date.parse(config.desde))) throw falta('desde');
   if (!(config.valorUf > 0)) throw falta('valorUf');
-  for (const campo of ['rut', 'razonSocial', 'giro', 'direccion', 'comuna'] as const) {
-    if (!config.emisor?.[campo]) throw falta(`emisor.${campo}`);
-  }
-  if (!config.resolucion?.fecha || !Number.isInteger(config.resolucion.numero)) throw falta('resolucion');
+  exigirEmpresa(config, 'config.json');
   if (config.sii) validarDireccion(config.sii);
   return config;
 }
 
-function leerCertificado(carpeta: string, clave: string): Certificate {
+export function leerCertificado(archivo: string, clave: string): Certificate {
   try {
-    return loadCertificateFromPkcs12(readFileSync(path.join(carpeta, 'firma.pfx')), clave);
+    return loadCertificateFromPkcs12(readFileSync(archivo), clave);
   } catch (err) {
     const motivo: Record<string, string> = {
       CERT_PASSWORD_WRONG: 'La clave del certificado digital no es la correcta',
@@ -48,7 +54,7 @@ function leerCertificado(carpeta: string, clave: string): Certificate {
   }
 }
 
-function leerFolios(carpeta: string, rut: string): Caf[] {
+export function leerFolios(carpeta: string, rut: string): Caf[] {
   const dir = path.join(carpeta, 'folios');
   const archivos = existsSync(dir) ? readdirSync(dir).filter((a) => a.toLowerCase().endsWith('.xml')) : [];
   const simple = (valor: string) => valor.replace(/\./g, '').toUpperCase();
@@ -71,7 +77,7 @@ function leerFolios(carpeta: string, rut: string): Caf[] {
 
 export function leerCarpeta(carpeta: string, clave: string): Emision {
   const config = leerConfig(carpeta);
-  return { config, certificado: leerCertificado(carpeta, clave), folios: leerFolios(carpeta, config.emisor.rut) };
+  return { config, certificado: leerCertificado(path.join(carpeta, 'firma.pfx'), clave), folios: leerFolios(carpeta, config.emisor.rut) };
 }
 
 export function siguienteFolio(folios: Caf[], ultimo: number): { folio: number; caf: Caf } | null {
