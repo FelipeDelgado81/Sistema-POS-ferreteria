@@ -63,14 +63,17 @@ export const configPrueba = {
   valorUf: 40000,
 };
 
+// Crear la clave es lento: el certificado normal se reutiliza dentro del mismo archivo de pruebas.
+let normal: Buffer | undefined;
+
 // La carpeta con todo lo que se necesita para emitir, como la que tendría la ferretería.
-export function carpetaPrueba({ config = {}, folios = [foliosPrueba(1, 100)], vence }: {
+export function carpetaPrueba({ config = {}, folios = [foliosPrueba(1, 1000)], vence }: {
   config?: object; folios?: string[]; vence?: Date;
 } = {}): string {
   const carpeta = mkdtempSync(path.join(tmpdir(), 'boletas-'));
   mkdirSync(path.join(carpeta, 'folios'));
   writeFileSync(path.join(carpeta, 'config.json'), JSON.stringify({ ...configPrueba, ...config }));
-  writeFileSync(path.join(carpeta, 'firma.pfx'), certificadoPrueba(vence));
+  writeFileSync(path.join(carpeta, 'firma.pfx'), vence ? certificadoPrueba(vence) : (normal ??= certificadoPrueba()));
   folios.forEach((xml, i) => writeFileSync(path.join(carpeta, 'folios', `${i}.xml`), xml));
   return carpeta;
 }

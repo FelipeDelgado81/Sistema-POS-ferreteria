@@ -518,3 +518,16 @@ export interface CerrarCajaForm {
   cajaId?: string;
   efectivoFisico: number;
 }
+
+export interface NotaPendiente {
+  id: string;
+  folio: number;
+  monto: number;
+}
+
+export interface EstadoBoletas {
+  activa: boolean;
+  avisos: string[];
+  // Boletas de ventas anuladas o devueltas, que necesitan una nota de crédito.
+  notas: NotaPendiente[];
+}

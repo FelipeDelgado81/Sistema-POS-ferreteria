@@ -1,4 +1,4 @@
-import { createEnvelope, issueDocument, signEnvelope, type Caf, type Certificate } from 'dte-sdk';
+import { createEnvelope, issueDocument, signEnvelope, toSiiRut, type Caf, type Certificate } from 'dte-sdk';
 import { fechaChile } from '../fechas';
 
 // La ferretería tal como la conoce el SII. Va en config.json, fuera de Git.
@@ -39,6 +39,14 @@ interface Opciones {
 
 const UF_CON_NOMBRE = 135;
 
+function rutCliente(rut: string): string {
+  try {
+    return toSiiRut(rut);
+  } catch (err) {
+    throw new Error('El RUT de quien compra no es válido', { cause: err });
+  }
+}
+
 // Devuelve el archivo firmado, listo para enviar: un sobre con una sola boleta. Se guarda
 // y se envía tal cual, para que un reintento mande exactamente lo mismo.
 export function crearBoleta({ venta, folio, caf, certificado, config, ahora }: Opciones): string {
@@ -61,7 +69,7 @@ export function crearBoleta({ venta, folio, caf, certificado, config, ahora }: O
         address: emisor.direccion,
         commune: emisor.comuna,
       },
-      receiver: identificar ? cliente : undefined,
+      receiver: identificar && cliente ? { ...cliente, rut: rutCliente(cliente.rut) } : undefined,
       items: venta.items.map((item) => ({
         name: item.nombre.slice(0, 80),
         quantity: item.cantidad,

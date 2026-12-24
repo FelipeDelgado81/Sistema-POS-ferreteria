@@ -93,6 +93,11 @@ describe('crearBoleta', () => {
       expect(() => crear(grande)).toThrow('necesita el nombre y el RUT');
     });
 
+    it('explica que el RUT del cliente está mal escrito', () => {
+      expect(() => crear({ ...grande, cliente: { nombre: 'Persona Inventada', rut: '33.333.333-4' } }))
+        .toThrow('El RUT de quien compra no es válido');
+    });
+
     it('identifica a quien compra', () => {
       const xml = crear({ ...grande, cliente: { nombre: 'Persona Inventada', rut: '33.333.333-3' } });
       expect([dato(xml, 'RUTRecep'), dato(xml, 'RznSocRecep')]).toEqual(['33333333-3', 'Persona Inventada']);
