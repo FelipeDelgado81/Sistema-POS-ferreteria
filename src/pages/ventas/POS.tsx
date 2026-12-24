@@ -24,6 +24,8 @@ import FiadoModal from './components/FiadoModal';
 import MixtoModal from './components/MixtoModal';
 import TransferenciaModal from './components/TransferenciaModal';
 import { useCarrito } from './hooks/useCarrito';
+import { extractError } from '@/lib/errores';
+import { imprimirVenta } from '@/services/impresoraService';
 import { createVenta } from '@/services/ventasService';
 import type { Cliente, Producto, CartItem, MedioPago } from '@/types';
 
@@ -127,7 +129,7 @@ export default function POS() {
         ...(item.sinStock && { sinStock: true }),
       }));
 
-      await createVenta({
+      const { id } = await createVenta({
         items,
         medioPago,
         tipoPrecio,
@@ -137,6 +139,15 @@ export default function POS() {
         ...pago,
         clienteId: cliente?.id ?? cotizacion?.clienteId ?? undefined,
         cotizacionId: cotizacion?.id,
+      });
+
+      // Sin esperar: la venta ya está hecha, y se puede seguir atendiendo mientras imprime.
+      imprimirVenta(id).catch((err) => {
+        setSuccessMessage('');
+        setErrorMessage(
+          `La venta quedó guardada, pero no salió el ticket o no se abrió el cajón. ${extractError(err)}`,
+        );
+        setTimeout(() => setErrorMessage(''), 8000);
       });
 
       setCart(() => []);

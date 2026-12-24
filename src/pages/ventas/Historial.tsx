@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Receipt, Undo2, Eye, Ban, Banknote, CreditCard, Clock, Landmark, Split, XCircle, type LucideIcon } from 'lucide-react';
+import { Printer, Receipt, Undo2, Eye, Ban, Banknote, CreditCard, Clock, Landmark, Split, XCircle, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatearCantidad } from '@/lib/cantidades';
 import { MEDIO_LABEL } from '@/lib/mediosPago';
@@ -7,6 +7,8 @@ import Modal from '@/components/shared/Modal';
 import ConfirmDialog from '@/components/shared/ConfirmDialog';
 import type { MedioPago, VentaEstado, VentaListItem } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
+import { useImpresoraQuery, useImprimirCopia } from '@/hooks/queries/useImpresoraQuery';
+import { extractError } from '@/lib/errores';
 import DevolverModal from './components/DevolverModal';
 import { useHistorialVentas } from './hooks/useHistorialVentas';
 
@@ -65,7 +67,7 @@ function EstadoBadge({ venta: { estado, total, devuelto } }: { venta: VentaListI
   );
 }
 
-function ErrorAnular({ mensaje }: { mensaje: string }) {
+function AvisoError({ mensaje }: { mensaje: string }) {
   return (
     <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
       {mensaje}
@@ -76,6 +78,8 @@ function ErrorAnular({ mensaje }: { mensaje: string }) {
 export default function Historial() {
   const h = useHistorialVentas();
   const { esAdmin } = useAuth();
+  const { data: impresora } = useImpresoraQuery();
+  const copia = useImprimirCopia();
   const venta = h.detalle.data;
   const [devolviendo, setDevolviendo] = useState(false);
   const quedaPorDevolver = venta?.items.some((it) => it.cantidadDevuelta < it.cantidad);
@@ -97,7 +101,7 @@ export default function Historial() {
         </div>
       </div>
 
-      {h.anularError && !h.selectedId && <ErrorAnular mensaje={h.anularError} />}
+      {h.anularError && !h.selectedId && <AvisoError mensaje={h.anularError} />}
 
       {h.listaIncompleta && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
@@ -354,7 +358,19 @@ export default function Historial() {
               </div>
             )}
 
-            {h.anularError && <ErrorAnular mensaje={h.anularError} />}
+            {h.anularError && <AvisoError mensaje={h.anularError} />}
+            {copia.error && copia.variables === venta.id && <AvisoError mensaje={extractError(copia.error)} />}
+
+            {impresora?.nombre && (
+              <button
+                onClick={() => copia.mutate(venta.id)}
+                disabled={copia.isPending}
+                className="w-full py-2.5 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-medium rounded-lg transition-colors flex justify-center items-center gap-2"
+              >
+                <Printer className="w-4 h-4" />
+                Imprimir copia del ticket
+              </button>
+            )}
 
             {esAdmin && venta.estado === 'completada' && quedaPorDevolver && (
               <button

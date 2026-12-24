@@ -1,4 +1,5 @@
 import {
+  Inbox,
   Wallet,
   Banknote,
   CreditCard,
@@ -16,6 +17,7 @@ import Modal from '@/components/shared/Modal';
 import type { CajaLineaTipo } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 import { useReabrirCaja } from '@/hooks/queries/useCajaQuery';
+import { useAbrirCajon, useImpresoraQuery } from '@/hooks/queries/useImpresoraQuery';
 import { extractError } from '@/lib/errores';
 import CierresAnteriores from './components/CierresAnteriores';
 import { dia, hora, money, montoLinea } from './formato';
@@ -51,6 +53,8 @@ export default function Caja() {
   const c = useCaja();
   const { esAdmin } = useAuth();
   const reabrir = useReabrirCaja();
+  const { data: impresora } = useImpresoraQuery();
+  const cajon = useAbrirCajon();
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -59,32 +63,50 @@ export default function Caja() {
           <h1 className="text-2xl font-bold text-slate-900">Control de Caja</h1>
           <p className="text-slate-500">Apertura, movimientos y cierre diario</p>
         </div>
-        {c.cajaAbierta && (
-          <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {impresora?.nombre && impresora.cajon && (
             <button
-              onClick={() => c.openMovimiento('ingreso')}
-              className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg font-medium transition-colors"
+              onClick={() => cajon.mutate()}
+              disabled={cajon.isPending}
+              className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 text-slate-700 px-4 py-2 rounded-lg font-medium transition-colors"
             >
-              <ArrowUpCircle className="w-4 h-4 text-emerald-600" />
-              Ingreso
+              <Inbox className="w-4 h-4 text-slate-500" />
+              Abrir cajón
             </button>
-            <button
-              onClick={() => c.openMovimiento('retiro')}
-              className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg font-medium transition-colors"
-            >
-              <ArrowDownCircle className="w-4 h-4 text-rose-600" />
-              Retiro
-            </button>
-            <button
-              onClick={() => c.openCerrar()}
-              className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm"
-            >
-              <Lock className="w-4 h-4" />
-              Cerrar Caja
-            </button>
-          </div>
-        )}
+          )}
+          {c.cajaAbierta && (
+            <>
+              <button
+                onClick={() => c.openMovimiento('ingreso')}
+                className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg font-medium transition-colors"
+              >
+                <ArrowUpCircle className="w-4 h-4 text-emerald-600" />
+                Ingreso
+              </button>
+              <button
+                onClick={() => c.openMovimiento('retiro')}
+                className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg font-medium transition-colors"
+              >
+                <ArrowDownCircle className="w-4 h-4 text-rose-600" />
+                Retiro
+              </button>
+              <button
+                onClick={() => c.openCerrar()}
+                className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm"
+              >
+                <Lock className="w-4 h-4" />
+                Cerrar Caja
+              </button>
+            </>
+          )}
+        </div>
       </div>
+
+      {cajon.error && (
+        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
+          {extractError(cajon.error)}
+        </p>
+      )}
 
       {c.pendiente && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">

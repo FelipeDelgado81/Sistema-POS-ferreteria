@@ -6,10 +6,12 @@ import Historial from '@/pages/ventas/Historial';
 import type { VentaDetalle, VentaListItem } from '@/types';
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ esAdmin: true }) }));
+vi.mock('@/services/impresoraService', () => ({ getImpresora: vi.fn(), imprimirVenta: vi.fn() }));
 vi.mock('@/services/ventasService', () => ({ getVentas: vi.fn(), getVenta: vi.fn(), anularVenta: vi.fn(),
   calcularDevolucion: vi.fn(), devolverProductos: vi.fn(),
 }));
 import { anularVenta, calcularDevolucion, devolverProductos, getVenta, getVentas } from '@/services/ventasService';
+import { getImpresora, imprimirVenta } from '@/services/impresoraService';
 
 const deAyer = () => new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 const venta = (cambios: Partial<VentaListItem> = {}): VentaListItem => ({
@@ -81,6 +83,29 @@ describe('devolver productos', () => {
   };
   const cantidad = (nombre: string) => screen.getByLabelText(`Cantidad de ${nombre} a devolver`);
   const boton = () => screen.getByRole('button', { name: 'Confirmar devolución' });
+
+  describe('copia del ticket', () => {
+    const conImpresora = (nombre: string | null) =>
+      vi.mocked(getImpresora).mockResolvedValue({
+        nombre, ancho: 48, alVender: true, cajon: true, sinTildes: false, encabezado: 'Ferretería Inventada', pie: '',
+      });
+
+    it('la imprime, y si falla dice por qué', async () => {
+      conImpresora('Ticket');
+      vi.mocked(imprimirVenta).mockRejectedValue(new Error('La impresora no tiene papel'));
+      await abrirDetalle();
+      await userEvent.click(await screen.findByRole('button', { name: 'Imprimir copia del ticket' }));
+      expect(imprimirVenta).toHaveBeenCalledWith('v1', { copia: true });
+      expect(await screen.findByText('La impresora no tiene papel')).toBeInTheDocument();
+    });
+
+    it('sin impresora elegida no la ofrece', async () => {
+      conImpresora(null);
+      await abrirDetalle();
+      await waitFor(() => expect(getImpresora).toHaveBeenCalled());
+      expect(screen.queryByRole('button', { name: 'Imprimir copia del ticket' })).not.toBeInTheDocument();
+    });
+  });
 
   it('muestra cuánto entregar antes de confirmar y envía solo lo elegido', async () => {
     vi.mocked(devolverProductos).mockResolvedValue(detalle());

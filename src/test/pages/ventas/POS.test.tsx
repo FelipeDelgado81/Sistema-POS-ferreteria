@@ -14,11 +14,13 @@ vi.mock('@/services/productosService', () => ({
   bulkImportProductos: vi.fn(),
 }));
 vi.mock('@/services/ventasService', () => ({ createVenta: vi.fn() }));
+vi.mock('@/services/impresoraService', () => ({ imprimirVenta: vi.fn() }));
 vi.mock('@/services/clientesService', () => ({ getClientes: vi.fn(), createCliente: vi.fn() }));
 vi.mock('@/services/sesionService', () => ({ getSesion: vi.fn() }));
 
 import { getProductos } from '@/services/productosService';
 import { createVenta } from '@/services/ventasService';
+import { imprimirVenta } from '@/services/impresoraService';
 import type { Cliente } from '@/types';
 import { createCliente, getClientes } from '@/services/clientesService';
 import { getSesion } from '@/services/sesionService';
@@ -48,6 +50,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(getProductos).mockResolvedValue([martillo]);
   vi.mocked(createVenta).mockResolvedValue({ id: 'v1' });
+  vi.mocked(imprimirVenta).mockResolvedValue();
   vi.mocked(getSesion).mockResolvedValue({ id: 'u1', usuario: 'ana', nombre: 'Ana', rol: 'seller' });
 });
 
@@ -252,6 +255,33 @@ describe('POS', () => {
       await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
       fireEvent.keyDown(window, { key: 'F9', repeat: true });
       expect(createVenta).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('ticket', () => {
+    const vender = async () => {
+      await abrir();
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+      await userEvent.click(screen.getByRole('button', { name: /Tarjeta \(F9\)/ }));
+    };
+
+    it('al vender pide el ticket de esa venta', async () => {
+      await vender();
+      await waitFor(() => expect(imprimirVenta).toHaveBeenCalledWith('v1'));
+    });
+
+    it('si la impresora falla, la venta queda hecha y lo dice', async () => {
+      vi.mocked(imprimirVenta).mockRejectedValue(new Error('La impresora no tiene papel'));
+      await vender();
+      expect(await screen.findByText(/La venta quedó guardada, pero no salió el ticket.*no tiene papel/)).toBeInTheDocument();
+      expect(screen.getByText('El carrito está vacío')).toBeInTheDocument();
+    });
+
+    it('si la venta falla, no imprime nada', async () => {
+      vi.mocked(createVenta).mockRejectedValue(new Error('x'));
+      await vender();
+      await screen.findByText('Error al procesar la venta');
+      expect(imprimirVenta).not.toHaveBeenCalled();
     });
   });
 

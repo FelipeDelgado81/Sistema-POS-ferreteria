@@ -13,6 +13,7 @@ Modulos disponibles:
 - Inventario con CRUD local, filtros, alertas de stock e ingreso de mercaderia.
 - POS con carrito, búsqueda, precio minorista o mayorista, cantidades con decimales, descuentos y pago en efectivo, tarjeta, transferencia o fiado.
 - Cotizaciones: se guardan desde el POS, se imprimen o descargan en PDF y se pasan a venta. Mientras no vencen, se cobra el precio cotizado.
+- Impresora de tickets y cajón de dinero, por ESC/POS. El ticket es un comprobante interno: no es boleta.
 - Clientes y fiados con vista de consulta simulada.
 - Proveedores con vista de consulta simulada.
 - Caja con cierre y cuadre simulado.

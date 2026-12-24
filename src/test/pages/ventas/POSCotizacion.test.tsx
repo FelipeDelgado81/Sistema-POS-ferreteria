@@ -8,12 +8,14 @@ import Cotizaciones from '@/pages/cotizaciones/Cotizaciones';
 import { mockProductos } from '@/mock/productos';
 import { getProductos } from '@/services/productosService';
 import { createVenta } from '@/services/ventasService';
+import { imprimirVenta } from '@/services/impresoraService';
 import { crearCotizacion, getCotizacion, getCotizaciones } from '@/services/cotizacionesService';
 import { getSesion } from '@/services/sesionService';
 import { cotizacion } from '../cotizaciones/cotizacionPrueba';
 
 vi.mock('@/services/productosService', () => ({ getProductos: vi.fn() }));
 vi.mock('@/services/ventasService', () => ({ createVenta: vi.fn() }));
+vi.mock('@/services/impresoraService', () => ({ imprimirVenta: vi.fn(async () => {}) }));
 vi.mock('@/services/clientesService', () => ({ getClientes: vi.fn(), createCliente: vi.fn() }));
 vi.mock('@/services/sesionService', () => ({ getSesion: vi.fn() }));
 vi.mock('@/services/cotizacionesService', () => ({ crearCotizacion: vi.fn(), getCotizacion: vi.fn(), getCotizaciones: vi.fn() }));
@@ -55,6 +57,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(getProductos).mockResolvedValue([martillo, cable]);
   vi.mocked(createVenta).mockResolvedValue({ id: 'v1' });
+  vi.mocked(imprimirVenta).mockResolvedValue();
   vi.mocked(getSesion).mockResolvedValue({ id: 'u1', usuario: 'ana', nombre: 'Ana', rol: 'seller' });
   vi.mocked(getCotizaciones).mockResolvedValue([cotizacion]);
   vi.mocked(crearCotizacion).mockResolvedValue(cotizacion);

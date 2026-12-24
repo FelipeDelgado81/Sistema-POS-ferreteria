@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Package, ShoppingCart, Receipt, Users, Truck, Wallet, FileBarChart, UserCog, FileText } from 'lucide-react';
+import { LayoutDashboard, Package, ShoppingCart, Receipt, Users, Truck, Wallet, FileBarChart, UserCog, FileText, Printer } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -14,6 +14,7 @@ const navItems = [
   { icon: Wallet, label: 'Caja', href: '/caja' },
   { icon: FileBarChart, label: 'Reportes', href: '/reportes', soloAdmin: true },
   { icon: UserCog, label: 'Usuarios', href: '/usuarios', soloAdmin: true },
+  { icon: Printer, label: 'Impresora', href: '/impresora', soloAdmin: true },
 ];
 
 export default function Sidebar() {

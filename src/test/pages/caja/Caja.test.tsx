@@ -1,5 +1,5 @@
-import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Caja from '@/pages/caja/Caja';
@@ -7,6 +7,7 @@ import type { CajaActual } from '@/types';
 
 const sesion = vi.hoisted(() => ({ esAdmin: true }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => sesion }));
+vi.mock('@/services/impresoraService', () => ({ getImpresora: vi.fn(), abrirCajon: vi.fn() }));
 vi.mock('@/services/cajaService', () => ({
   getCajaActual: vi.fn(),
   getCajaPendiente: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock('@/services/cajaService', () => ({
 import {
   cerrarCaja, getCajaActual, getCajaDetalle, getCajaPendiente, getCierresCaja,
 } from '@/services/cajaService';
+import { abrirCajon, getImpresora } from '@/services/impresoraService';
 
 const olvidada: CajaActual = {
   id: 'caja-vieja', fecha: '2026-05-20', estado: 'abierta', fondoInicial: 1000,
@@ -89,4 +91,27 @@ it('muestra los abonos junto a lo vendido con tarjeta y transferencia, con el to
   abrir();
   expect(await screen.findByText('+ $700 en abonos = $1.700')).toBeInTheDocument();
   expect(screen.getByText('Abono Transferencia')).toBeInTheDocument();
+});
+
+describe('cajón', () => {
+  const conImpresora = (nombre: string | null, cajon = true) =>
+    vi.mocked(getImpresora).mockResolvedValue({
+      nombre, cajon, ancho: 48, alVender: true, sinTildes: false, encabezado: 'Ferretería Inventada', pie: '',
+    });
+
+  it('se abre con un botón, y si falla dice por qué', async () => {
+    conImpresora('Ticket');
+    vi.mocked(abrirCajon).mockRejectedValue(new Error('La impresora está apagada'));
+    abrir();
+    await userEvent.click(await screen.findByRole('button', { name: 'Abrir cajón' }));
+    expect(await screen.findByText('La impresora está apagada')).toBeInTheDocument();
+  });
+
+  it.each([[null, true], ['Ticket', false]])('con impresora %s y cajón %s no ofrece el botón', async (nombre, cajon) => {
+    conImpresora(nombre, cajon);
+    abrir();
+    await waitFor(() => expect(getImpresora).toHaveBeenCalled());
+    await screen.findByText('La caja de hoy no está abierta');
+    expect(screen.queryByRole('button', { name: 'Abrir cajón' })).not.toBeInTheDocument();
+  });
 });

@@ -70,6 +70,57 @@ jobs:
           # GitHub no lee bien las tildes de estos pasos: 0xED es la í.
           $acceso = "$([Environment]::GetFolderPath('CommonDesktopDirectory'))\Ferreter$([char]0xED)a.url"
           if (-not (Test-Path $acceso)) { throw 'Falta el acceso directo' }
+      - name: Imprime el ticket y abre el cajon
+        run: |
+          # Una impresora que escribe en un archivo lo que recibiria la de verdad.
+          Set-Service Spooler -StartupType Automatic
+          Start-Service Spooler
+          New-Item -ItemType Directory -Force C:\ticket | Out-Null
+          $salida = 'C:\ticket\salida.bin'
+          $nombre = "Ticket $([char]0xF1)"
+          Add-PrinterDriver -Name 'Generic / Text Only'
+          Add-PrinterPort -Name $salida
+          Add-Printer -Name $nombre -DriverName 'Generic / Text Only' -PortName $salida
+
+          $api = 'http://127.0.0.1:3001/api'
+          function Llamar($metodo, $ruta, $datos) {
+            $cuerpo = [Text.Encoding]::UTF8.GetBytes(($datos | ConvertTo-Json))
+            Invoke-RestMethod "$api$ruta" -Method $metodo -ContentType 'application/json; charset=utf-8' -Body $cuerpo -WebSession $sesion
+          }
+          Invoke-RestMethod "$api/sesion" -Method Post -ContentType application/json -Body '{"usuario":"prueba","password":"clave-de-prueba-1"}' -SessionVariable sesion
+          $lista = Invoke-RestMethod "$api/impresora/disponibles" -WebSession $sesion
+          "Impresoras: $($lista -join ', ')"
+          if ($lista -notcontains $nombre) { throw 'El sistema no ve la impresora' }
+          $forma = @{ nombre = $nombre; ancho = 48; alVender = $true; cajon = $true; sinTildes = $false; encabezado = 'Prueba'; pie = 'Gracias' }
+          Llamar Put /impresora $forma | Out-Null
+
+          function Bytes($ruta) {
+            Remove-Item $salida -ErrorAction SilentlyContinue
+            $demora = Measure-Command { Llamar Post $ruta @{} }
+            Write-Host "$ruta tardo $([int]$demora.TotalMilliseconds) ms"
+            foreach ($i in 1..50) {
+              Start-Sleep -Milliseconds 200
+              try { $b = [IO.File]::ReadAllBytes($salida); if ($b.Length) { return [BitConverter]::ToString($b) } } catch {}
+            }
+            throw "No llego nada a la impresora desde $ruta"
+          }
+          $cajon = '1B-70-00-19-FA-1B-70-01-19-FA'
+          $recibido = Bytes /impresora/cajon
+          if ($recibido -ne $cajon) { throw "Al cajon le llego $recibido" }
+          $recibido = Bytes /impresora/prueba
+          # Empieza por el cajon, lleva la enie de la tabla 850 y termina cortando el papel.
+          if (-not $recibido.StartsWith("$cajon-1B-40") -or $recibido -notmatch 'A4-61-6E-64-A3' -or -not $recibido.EndsWith('1D-56-42-00')) {
+            throw "El ticket llego cambiado: $recibido"
+          }
+
+          # Si no esta lista, avisa y no deja nada en la fila.
+          Invoke-CimMethod -InputObject (Get-CimInstance Win32_Printer | Where-Object Name -eq $nombre) -MethodName Pause | Out-Null
+          try { Llamar Post /impresora/cajon @{}; $aviso = '' } catch { $aviso = $_.ErrorDetails.Message }
+          if ($aviso -notmatch 'pausa') { throw "No aviso de la pausa: $aviso" }
+          if (Get-PrintJob -PrinterName $nombre) { throw 'Quedo un ticket en la fila' }
+          Remove-Printer -Name $nombre
+          try { Llamar Post /impresora/cajon @{}; $aviso = '' } catch { $aviso = $_.ErrorDetails.Message }
+          if ($aviso -notmatch 'no encuentra') { throw "No aviso que falta la impresora: $aviso" }
       - name: El respaldo se hace solo y se puede restaurar
         run: |
           $carpeta = 'C:\ferreteria-respaldos'

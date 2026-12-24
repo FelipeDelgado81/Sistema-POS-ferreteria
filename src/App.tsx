@@ -12,6 +12,7 @@ import Proveedores from './pages/proveedores/Proveedores';
 import Caja from './pages/caja/Caja';
 import Reportes from './pages/reportes/Reportes';
 import Usuarios from './pages/usuarios/Usuarios';
+import ImpresoraPage from './pages/impresora/Impresora';
 import Login from './pages/auth/Login';
 import { useAuth } from './hooks/useAuth';
 
@@ -56,6 +57,7 @@ function App() {
         <Route path="caja" element={<Caja />} />
         <Route path="reportes" element={<AdminRoute><Reportes /></AdminRoute>} />
         <Route path="usuarios" element={<AdminRoute><Usuarios /></AdminRoute>} />
+        <Route path="impresora" element={<AdminRoute><ImpresoraPage /></AdminRoute>} />
       </Route>
     </Routes>
   );

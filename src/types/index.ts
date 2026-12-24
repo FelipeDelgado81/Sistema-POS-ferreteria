@@ -531,3 +531,22 @@ export interface EstadoBoletas {
   // Boletas de ventas anuladas o devueltas, que necesitan una nota de crédito.
   notas: NotaPendiente[];
 }
+
+export interface Impresora {
+  // El nombre que tiene en Windows. null: no se imprime nada.
+  nombre: string | null;
+  // Letras por línea: 48 en papel de 80 mm y 32 en el de 58 mm.
+  ancho: 48 | 32;
+  alVender: boolean;
+  cajon: boolean;
+  sinTildes: boolean;
+  encabezado: string;
+  pie: string;
+}
+
+export interface LineaTicket {
+  texto: string;
+  centro?: boolean;
+  negrita?: boolean;
+  grande?: boolean;
+}
