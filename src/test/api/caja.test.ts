@@ -1,62 +1,124 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment node
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { consultas, reiniciar, responderTabla, usarRol } from './supabaseFalso';
+import { base } from './pgFalso';
+import { consultas, reiniciar, usarRol } from './supabaseFalso';
 import { createApp } from '../../../server/app';
 
 vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
+vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
-const llamar = (metodo: 'get' | 'post', ruta: string) =>
-  request(app)[metodo](ruta).set('Authorization', 'Bearer token');
-const llamadas = (tabla: string) => consultas.filter((c) => c.tabla === tabla).flatMap((c) => c.llamadas);
-
-const cerrada = {
-  id: 'c1',
-  fondo_inicial: 0,
-  estado: 'cerrada',
-  created_at: '2026-12-23T12:00:00Z',
-  closed_at: '2026-12-23T22:00:00Z',
+const llamar = (metodo: 'get' | 'post' | 'put' | 'delete', ruta: string, body?: object) => {
+  const req = request(app)[metodo](`/api${ruta}`).set('Authorization', 'Bearer token');
+  return body ? req.send(body) : req;
 };
 
-beforeEach(() => {
+const actual = async () => (await llamar('get', '/caja/actual')).body;
+const vender = (total: number, medio: string, fecha = 'now()') =>
+  base.filas(`insert into ventas (total, medio_pago, usuario_nombre, fecha) values ($1, $2, 'Ana', ${fecha})`, [total, medio]);
+
+beforeEach(async () => {
   reiniciar();
-  // 23:30 del 23 de diciembre en Chile; en UTC ya es 24.
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T02:30:00Z') });
+  usarRol('seller');
+  vi.stubEnv('DATABASE_URL', 'postgres://prueba');
+  await base.db.exec('truncate ventas, caja_diaria cascade');
 });
 afterEach(() => vi.useRealTimers());
+afterAll(() => base.db.close());
 
 describe('/api/caja', () => {
-  it('de noche busca la caja del día de Chile', async () => {
-    await llamar('get', '/api/caja/actual');
-    expect(llamadas('caja_diaria')).toContainEqual(['eq', 'fecha', '2026-12-23']);
+  it('sin caja abierta responde null', async () => {
+    expect(await actual()).toBeNull();
   });
 
-  it('una caja cerrada no suma ventas posteriores al cierre', async () => {
-    responderTabla('caja_diaria', () => [cerrada]);
-    await llamar('get', '/api/caja/actual');
-    expect(llamadas('ventas')).toContainEqual(['lte', 'fecha', cerrada.closed_at]);
-  });
+  it('hace el recorrido del día: abrir, vender, mover efectivo y cerrar', async () => {
+    const abierta = await llamar('post', '/caja/abrir', { fondoInicial: 10000 });
+    expect(abierta.status).toBe(201);
+    expect(abierta.body).toMatchObject({ estado: 'abierta', fondoInicial: 10000, efectivoEsperado: 10000 });
+    expect(abierta.body.fecha).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
-  it('un vendedor no puede reabrir la caja', async () => {
-    usarRol('seller');
-    expect((await llamar('post', '/api/caja/reabrir')).status).toBe(403);
-  });
-
-  it('un administrador reabre la caja cerrada de hoy', async () => {
-    responderTabla('caja_diaria', (ll) =>
-      ll.some(([m]) => m === 'update') ? { ...cerrada, estado: 'abierta', closed_at: null } : [cerrada],
-    );
-    const res = await llamar('post', '/api/caja/reabrir');
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ estado: 'abierta', cerradaAt: null });
-    expect(llamadas('caja_diaria')).toContainEqual([
-      'update',
-      { estado: 'abierta', efectivo_fisico: null, diferencia: null, closed_at: null },
+    await vender(5000, 'efectivo');
+    await vender(3000, 'tarjeta');
+    await vender(2000, 'fiado');
+    await llamar('post', '/caja/movimiento', { tipo: 'ingreso', monto: 1000 });
+    const mov = await llamar('post', '/caja/movimiento', { tipo: 'retiro', monto: 4000, descripcion: ' Pan ' });
+    expect(mov.status).toBe(201);
+    expect(mov.body).toMatchObject({
+      ventasEfectivo: 5000,
+      ventasTarjeta: 3000,
+      ventasFiado: 2000,
+      ingresos: 1000,
+      retiros: 4000,
+      efectivoEsperado: 12000,
+    });
+    expect(mov.body.lineas.map((l: { tipo: string }) => l.tipo)).toEqual([
+      'apertura', 'venta_efectivo', 'venta_tarjeta', 'venta_fiado', 'ingreso', 'retiro',
     ]);
+    expect(mov.body.lineas.at(-1)).toMatchObject({ descripcion: 'Pan', monto: 4000, usuario: 'Ana' });
+
+    const cerrada = await llamar('post', '/caja/cerrar', { efectivoFisico: 11500 });
+    expect(cerrada.status).toBe(200);
+    expect(cerrada.body).toMatchObject({ estado: 'cerrada', efectivoFisico: 11500, diferencia: -500 });
+    expect(cerrada.body.cerradaAt).toEqual(expect.any(String));
+    expect(
+      await base.filas('select ventas_efectivo::int as v, efectivo_esperado::int as e from caja_diaria'),
+    ).toEqual([{ v: 5000, e: 12000 }]);
+    expect(consultas).toEqual([]);
   });
 
-  it('no reabre una caja que ya está abierta', async () => {
-    responderTabla('caja_diaria', () => [{ ...cerrada, estado: 'abierta', closed_at: null }]);
-    expect((await llamar('post', '/api/caja/reabrir')).status).toBe(409);
+  it('no suma ventas anuladas, anteriores a la apertura ni posteriores al cierre', async () => {
+    await vender(1, 'efectivo', "now() - interval '1 minute'");
+    await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    await vender(10, 'efectivo');
+    await vender(100, 'efectivo');
+    await base.db.exec("update ventas set estado = 'anulada' where total = 100");
+    await llamar('post', '/caja/cerrar', { efectivoFisico: 10 });
+    await vender(1000, 'efectivo');
+    expect((await actual()).ventasEfectivo).toBe(10);
+  });
+
+  it('suma todas las ventas aunque pasen de 1.000', async () => {
+    await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    await base.db.exec("insert into ventas (total, medio_pago) select 10, 'efectivo' from generate_series(1, 1500)");
+    expect((await actual()).ventasEfectivo).toBe(15000);
+  });
+
+  it('no se abre dos veces el mismo día', async () => {
+    await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    const res = await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('La caja de hoy ya fue abierta');
+  });
+
+  it.each([
+    ['/caja/abrir', { fondoInicial: -1 }, 400],
+    ['/caja/movimiento', { tipo: 'regalo', monto: 1 }, 400],
+    ['/caja/movimiento', { tipo: 'retiro', monto: 0 }, 400],
+    ['/caja/movimiento', { tipo: 'retiro', monto: 1 }, 409],
+    ['/caja/cerrar', { efectivoFisico: 1 }, 409],
+  ])('sin caja abierta, %s con %j responde %i', async (ruta, body, estado) => {
+    expect((await llamar('post', ruta, body)).status).toBe(estado);
+  });
+
+  it('de noche busca la caja del día de Chile', async () => {
+    await base.db.exec("insert into caja_diaria (fecha) values ('2026-05-20')");
+    // 23:30 del 20 de mayo en Chile; en UTC ya es 21.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-05-21T03:30:00Z') });
+    expect((await actual()).fecha).toBe('2026-05-20');
+  });
+
+  it('solo un administrador reabre, y solo una caja cerrada', async () => {
+    await llamar('post', '/caja/abrir', { fondoInicial: 500 });
+    usarRol('admin');
+    expect((await llamar('post', '/caja/reabrir')).status).toBe(409);
+    await llamar('post', '/caja/cerrar', { efectivoFisico: 500 });
+
+    usarRol('seller');
+    expect((await llamar('post', '/caja/reabrir')).status).toBe(403);
+    usarRol('admin');
+    const res = await llamar('post', '/caja/reabrir');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ estado: 'abierta', cerradaAt: null, efectivoFisico: null, diferencia: null });
   });
 });

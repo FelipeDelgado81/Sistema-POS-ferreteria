@@ -1,50 +1,41 @@
 import { Router } from 'express';
 import { requireAuth } from '../lib/auth';
+import { consultar, consultarUna } from '../lib/db';
 import { asyncHandler, createHttpError } from '../lib/http';
-import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
 const router = Router();
 
 type Row = Record<string, any>;
 
-const FIADOS_SELECT = `
-  id,
-  venta_id,
-  cliente_id,
-  saldo_pendiente,
-  estado,
-  fecha,
-  ventas(total),
-  abonos_fiados(id, monto, fecha, notas)
+const SELECT_FIADOS = `
+  select
+    f.*,
+    v.total as monto_original,
+    coalesce(
+      (
+        select json_agg(
+          json_build_object('id', a.id, 'monto', a.monto, 'fecha', a.fecha, 'notas', a.notas)
+          order by a.fecha desc, a.id
+        )
+        from abonos_fiados a
+        where a.fiado_id = f.id
+      ),
+      '[]'
+    ) as abonos
+  from fiados f
+  left join ventas v on v.id = f.venta_id
 `;
 
-function relacionUno(value: unknown): Row | null {
-  if (Array.isArray(value)) return (value[0] as Row) ?? null;
-  return (value as Row) ?? null;
-}
-
 function mapFiadoFromDb(row: Row) {
-  const venta = relacionUno(row.ventas);
-  const abonos = (row.abonos_fiados || [])
-    .map((a: Row) => ({
-      id: a.id,
-      monto: Number(a.monto),
-      fecha: a.fecha,
-      notas: a.notas ?? null,
-    }))
-    .sort((a: Row, b: Row) => String(b.fecha).localeCompare(String(a.fecha)));
-
-  const montoOriginal = venta?.total != null ? Number(venta.total) : null;
-
   return {
     id: row.id,
-    ventaId: row.venta_id ?? null,
+    ventaId: row.venta_id,
     clienteId: row.cliente_id,
-    montoOriginal,
+    montoOriginal: row.monto_original != null ? Number(row.monto_original) : null,
     saldoPendiente: Number(row.saldo_pendiente),
     estado: row.estado,
     fecha: row.fecha,
-    abonos,
+    abonos: row.abonos,
   };
 }
 
@@ -55,15 +46,13 @@ router.get(
   asyncHandler(async (req, res) => {
     const { clienteId, estado } = req.query as Record<string, string>;
 
-    let query = getSupabaseAdmin()
-      .from('fiados')
-      .select(FIADOS_SELECT)
-      .order('fecha', { ascending: false });
-
-    if (clienteId) query = query.eq('cliente_id', clienteId);
-    if (estado) query = query.eq('estado', estado);
-
-    const fiados = unwrapSupabaseResult(await query) as Row[];
+    const fiados = await consultar(
+      `${SELECT_FIADOS}
+       where ($1::uuid is null or f.cliente_id = $1)
+         and ($2::text is null or f.estado = $2)
+       order by f.fecha desc, f.id`,
+      [clienteId || null, estado || null],
+    );
     res.status(200).json(fiados.map(mapFiadoFromDb));
   }),
 );
@@ -78,22 +67,14 @@ router.post(
 
     const notas = String(req.body?.notas || '').trim() || null;
 
-    unwrapSupabaseResult(
-      await getSupabaseAdmin().rpc('registrar_abono', {
-        p_fiado_id: req.params.id,
-        p_monto: monto,
-        p_notas: notas,
-        p_usuario: req.user?.name || req.user?.email || null,
-      }),
-    );
+    await consultar('select registrar_abono($1, $2, $3, $4)', [
+      req.params.id,
+      monto,
+      notas,
+      req.user?.name || req.user?.email || null,
+    ]);
 
-    const fiado = unwrapSupabaseResult(
-      await getSupabaseAdmin()
-        .from('fiados')
-        .select(FIADOS_SELECT)
-        .eq('id', req.params.id)
-        .single(),
-    ) as Row;
+    const fiado = await consultarUna(`${SELECT_FIADOS} where f.id = $1`, [req.params.id], 'Fiado no encontrado');
 
     res.status(201).json(mapFiadoFromDb(fiado));
   }),

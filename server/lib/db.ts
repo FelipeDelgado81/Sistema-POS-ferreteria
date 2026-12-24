@@ -17,13 +17,19 @@ function getPool(): pg.Pool {
 const MENSAJES: Record<string, string> = {
   '23503': 'No se puede completar: hay otros registros relacionados',
   '23505': 'Ya existe un registro con ese código o nombre',
+  clientes_rut_key: 'Ya existe un cliente con ese RUT',
+  caja_diaria_fecha_key: 'La caja de hoy ya fue abierta',
 };
 
 function traducirError(err: unknown) {
-  const { code = '', message } = err as { code?: string; message: string };
+  const { code = '', constraint = '', message } = err as {
+    code?: string;
+    constraint?: string;
+    message: string;
+  };
   // 22 y 23: datos inválidos. P0001: `raise exception` de nuestras funciones.
   if (/^(22|23)...$/.test(code) || code === 'P0001') {
-    return createHttpError(400, MENSAJES[code] ?? message);
+    return createHttpError(400, MENSAJES[constraint] ?? MENSAJES[code] ?? message);
   }
   console.error('Error de PostgreSQL:', code, message);
   return createHttpError(500, 'No se pudo consultar la base de datos');
