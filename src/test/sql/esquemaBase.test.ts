@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
@@ -54,7 +54,9 @@ it('si una migración falla, no deja nada a medias', async () => {
 it('reconoce una base al día creada a mano, sin tocar sus datos', async () => {
   await actualizarEsquema(base);
   await db.exec("drop table migraciones; insert into proveedores (razon_social) values ('Prueba')");
-  expect(await actualizarEsquema(base)).toEqual([]);
+  // Las bases hechas a mano llegan hasta la 0008; las posteriores se aplican.
+  const posteriores = readdirSync('db/migrations').filter((a) => a > '0009').sort();
+  expect(await actualizarEsquema(base)).toEqual(posteriores);
   expect((await db.query('select 1 from proveedores')).rows).toHaveLength(1);
 });
 

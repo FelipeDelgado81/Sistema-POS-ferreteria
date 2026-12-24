@@ -14,8 +14,11 @@ const COLUMNAS = `
   id, fecha::text, estado, fondo_inicial, efectivo_fisico, diferencia, created_at, closed_at
 `;
 
-function ventaLineaTipo(medioPago: string): 'venta_efectivo' | 'venta_tarjeta' | 'venta_fiado' {
+function ventaLineaTipo(
+  medioPago: string,
+): 'venta_efectivo' | 'venta_tarjeta' | 'venta_transferencia' | 'venta_fiado' {
   if (medioPago === 'tarjeta') return 'venta_tarjeta';
+  if (medioPago === 'transferencia') return 'venta_transferencia';
   if (medioPago === 'fiado') return 'venta_fiado';
   return 'venta_efectivo';
 }
@@ -42,10 +45,12 @@ async function buildCajaActual(cajaRow: Row | null) {
 
   let ventasEfectivo = 0;
   let ventasTarjeta = 0;
+  let ventasTransferencia = 0;
   let ventasFiado = 0;
   for (const v of ventas) {
     const total = Number(v.total);
     if (v.medio_pago === 'tarjeta') ventasTarjeta += total;
+    else if (v.medio_pago === 'transferencia') ventasTransferencia += total;
     else if (v.medio_pago === 'fiado') ventasFiado += total;
     else ventasEfectivo += total;
   }
@@ -91,6 +96,7 @@ async function buildCajaActual(cajaRow: Row | null) {
     fondoInicial,
     ventasEfectivo,
     ventasTarjeta,
+    ventasTransferencia,
     ventasFiado,
     ingresos,
     retiros,
@@ -203,7 +209,7 @@ router.post(
     const [actualizada] = await consultar(
       `update caja_diaria
        set estado = 'cerrada', ventas_efectivo = $2, ventas_tarjeta = $3, ingresos = $4, retiros = $5,
-           efectivo_esperado = $6, efectivo_fisico = $7, diferencia = $8, closed_at = now()
+           efectivo_esperado = $6, efectivo_fisico = $7, diferencia = $8, ventas_transferencia = $9, closed_at = now()
        where id = $1
        returning ${COLUMNAS}`,
       [
@@ -215,6 +221,7 @@ router.post(
         efectivoEsperado,
         efectivoFisico,
         diferencia,
+        estado!.ventasTransferencia,
       ],
     );
 

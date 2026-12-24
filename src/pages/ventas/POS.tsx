@@ -1,11 +1,13 @@
 import { useState, useRef, useEffect } from 'react';
-import { Search, ShoppingCart, Trash2, Printer, CreditCard, Banknote, Percent, Usb, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Search, ShoppingCart, Trash2, Printer, CreditCard, Banknote, Landmark, Percent, Usb, CheckCircle2, AlertCircle } from 'lucide-react';
 import axios from 'axios';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
+import { MEDIO_LABEL } from '@/lib/mediosPago';
 import Modal from '@/components/shared/Modal';
 import { PRODUCTOS_KEY, useProductosQuery } from '@/hooks/queries/useProductosQuery';
 import { buscarPorCodigo, filtrarProductos } from './buscarProductos';
+import TransferenciaModal from './components/TransferenciaModal';
 import { createVenta } from '@/services/ventasService';
 import type { Producto, CartItem, MedioPago, DescuentoTipo } from '@/types';
 
@@ -29,7 +31,7 @@ export default function POS() {
   const [discount] = useState<{ type: DescuentoTipo; value: number }>({ type: 'none', value: 0 });
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [isCashModalOpen, setIsCashModalOpen] = useState(false);
+  const [modal, setModal] = useState<'efectivo' | 'transferencia' | null>(null);
   const [cashReceived, setCashReceived] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -112,14 +114,9 @@ export default function POS() {
   const change = Math.max(0, receivedAmount - total);
   const isValidCash = receivedAmount >= total;
 
-  const handleCheckoutClick = (method: 'cash' | 'card') => {
-    if (cart.length === 0) return;
-    if (method === 'cash') {
-      setCashReceived('');
-      setIsCashModalOpen(true);
-    } else {
-      processSale('tarjeta', null);
-    }
+  const abrirEfectivo = () => {
+    setCashReceived('');
+    setModal('efectivo');
   };
 
   const processSale = async (medioPago: MedioPago, montoRecibido: number | null) => {
@@ -141,11 +138,9 @@ export default function POS() {
       });
 
       setCart([]);
-      setIsCashModalOpen(false);
+      setModal(null);
       setSuccessMessage(
-        `Venta por $${total.toLocaleString('es-CL')} completada (${
-          medioPago === 'efectivo' ? 'Efectivo' : 'Tarjeta'
-        }).`
+        `Venta por $${total.toLocaleString('es-CL')} completada (${MEDIO_LABEL[medioPago]}).`
       );
       setTimeout(() => setSuccessMessage(''), 3500);
     } catch (err) {
@@ -338,7 +333,7 @@ export default function POS() {
 
           <div className="grid grid-cols-2 gap-3 mb-4">
             <button
-              onClick={() => handleCheckoutClick('cash')}
+              onClick={() => abrirEfectivo()}
               disabled={cart.length === 0 || processing}
               className="flex flex-col items-center justify-center gap-2 py-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
@@ -346,12 +341,20 @@ export default function POS() {
               Efectivo (F8)
             </button>
             <button
-              onClick={() => handleCheckoutClick('card')}
+              onClick={() => processSale('tarjeta', null)}
               disabled={cart.length === 0 || processing}
               className="flex flex-col items-center justify-center gap-2 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <CreditCard className="w-6 h-6" />
               Tarjeta (F9)
+            </button>
+            <button
+              onClick={() => setModal('transferencia')}
+              disabled={cart.length === 0 || processing}
+              className="flex items-center justify-center gap-2 py-3 bg-violet-600 hover:bg-violet-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Landmark className="w-5 h-5" />
+              Transferencia
             </button>
           </div>
 
@@ -374,7 +377,7 @@ export default function POS() {
         </div>
       </div>
 
-      <Modal isOpen={isCashModalOpen} onClose={() => setIsCashModalOpen(false)} title="Pago en Efectivo">
+      <Modal isOpen={modal === 'efectivo'} onClose={() => setModal(null)} title="Pago en Efectivo">
         <div className="space-y-6">
           <div className="text-center">
             <p className="text-sm font-medium text-slate-500 mb-1">Total a Pagar</p>
@@ -412,7 +415,7 @@ export default function POS() {
 
           <div className="flex gap-3 pt-2">
             <button
-              onClick={() => setIsCashModalOpen(false)}
+              onClick={() => setModal(null)}
               className="flex-1 py-3 px-4 bg-white border border-slate-300 text-slate-700 font-medium rounded-xl hover:bg-slate-50 transition-colors"
             >
               Cancelar
@@ -428,6 +431,15 @@ export default function POS() {
           </div>
         </div>
       </Modal>
+
+      {modal === 'transferencia' && (
+        <TransferenciaModal
+          total={total}
+          procesando={processing}
+          onClose={() => setModal(null)}
+          onConfirmar={() => processSale('transferencia', null)}
+        />
+      )}
     </div>
   );
 }

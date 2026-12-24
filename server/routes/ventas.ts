@@ -14,7 +14,7 @@ function validateVentaPayload(payload: Payload): void {
     throw createHttpError(400, 'La venta debe tener al menos un producto');
   }
 
-  const mediosPago = ['efectivo', 'tarjeta', 'fiado'];
+  const mediosPago = ['efectivo', 'tarjeta', 'transferencia', 'fiado'];
   if (!mediosPago.includes(payload.medioPago)) {
     throw createHttpError(400, `Medio de pago inválido. Use: ${mediosPago.join(', ')}`);
   }

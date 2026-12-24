@@ -82,6 +82,13 @@ describe('POST /api/ventas', () => {
     expect((await llamar('get', `/clientes/${clienteId}`)).body.deuda).toBe(1800);
   });
 
+  it('acepta el pago con transferencia', async () => {
+    const res = await vender({ medioPago: 'transferencia', montoRecibido: undefined });
+    expect(res.status).toBe(201);
+    const { body } = await llamar('get', '/ventas?medioPago=transferencia');
+    expect(body).toMatchObject([{ medioPago: 'transferencia', total: 1800 }]);
+  });
+
   it.each([
     ['tipo de precio desconocido', { tipoPrecio: 'regalo' }, 'El tipo de precio debe ser minorista o mayorista'],
     ['fiado sin cliente', { medioPago: 'fiado' }, 'Una venta fiada necesita un cliente'],

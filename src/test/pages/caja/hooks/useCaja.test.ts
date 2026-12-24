@@ -23,6 +23,7 @@ const cajaAbierta: CajaActual = {
   fondoInicial: 50000,
   ventasEfectivo: 145000,
   ventasTarjeta: 210000,
+  ventasTransferencia: 0,
   ventasFiado: 0,
   ingresos: 0,
   retiros: 15000,

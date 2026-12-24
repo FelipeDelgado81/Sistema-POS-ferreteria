@@ -76,6 +76,18 @@ describe('POS', () => {
     expect(screen.queryByText('$1.000')).not.toBeInTheDocument();
   });
 
+  it('la transferencia se cobra solo después de confirmar que llegó', async () => {
+    await abrir();
+    await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Transferencia' }));
+    expect(createVenta).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ya llegó, confirmar venta' }));
+    await waitFor(() => expect(createVenta).toHaveBeenCalled());
+    expect(vi.mocked(createVenta).mock.calls[0][0]).toMatchObject({ medioPago: 'transferencia', totalEsperado: 1000 });
+    expect(await screen.findByText('Venta por $1.000 completada (Transferencia).')).toBeInTheDocument();
+  });
+
   describe('búsqueda', () => {
     const buscar = (texto: string) =>
       userEvent.type(screen.getByPlaceholderText(/Escanear código/), texto);

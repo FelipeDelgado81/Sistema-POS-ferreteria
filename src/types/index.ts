@@ -68,7 +68,7 @@ export interface Proveedor {
   createdAt: string;
 }
 
-export type MedioPago = 'efectivo' | 'tarjeta' | 'fiado';
+export type MedioPago = 'efectivo' | 'tarjeta' | 'transferencia' | 'fiado';
 export type DescuentoTipo = 'none' | 'percent' | 'fixed';
 
 export type TipoPrecio = 'minorista' | 'mayorista';
@@ -300,6 +300,7 @@ export type CajaLineaTipo =
   | 'apertura'
   | 'venta_efectivo'
   | 'venta_tarjeta'
+  | 'venta_transferencia'
   | 'venta_fiado'
   | 'ingreso'
   | 'retiro';
@@ -319,6 +320,7 @@ export interface CajaActual {
   fondoInicial: number;
   ventasEfectivo: number;
   ventasTarjeta: number;
+  ventasTransferencia: number;
   ventasFiado: number;
   ingresos: number;
   retiros: number;

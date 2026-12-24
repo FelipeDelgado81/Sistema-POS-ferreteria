@@ -1,5 +1,6 @@
-import { Receipt, Eye, Ban, Banknote, CreditCard, Clock, XCircle } from 'lucide-react';
+import { Receipt, Eye, Ban, Banknote, CreditCard, Clock, Landmark, XCircle, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { MEDIO_LABEL } from '@/lib/mediosPago';
 import Modal from '@/components/shared/Modal';
 import ConfirmDialog from '@/components/shared/ConfirmDialog';
 import type { MedioPago, VentaEstado } from '@/types';
@@ -17,24 +18,18 @@ const fechaHora = (iso: string) =>
     minute: '2-digit',
   });
 
-const MEDIO_LABEL: Record<MedioPago, string> = {
-  efectivo: 'Efectivo',
-  tarjeta: 'Tarjeta',
-  fiado: 'Fiado',
+const MEDIO_ESTILO: Record<MedioPago, { Icono: LucideIcon; color: string }> = {
+  efectivo: { Icono: Banknote, color: 'bg-emerald-50 text-emerald-700' },
+  tarjeta: { Icono: CreditCard, color: 'bg-blue-50 text-blue-700' },
+  transferencia: { Icono: Landmark, color: 'bg-violet-50 text-violet-700' },
+  fiado: { Icono: Clock, color: 'bg-amber-50 text-amber-700' },
 };
 
 function MedioBadge({ medio }: { medio: MedioPago }) {
-  const icon =
-    medio === 'tarjeta' ? <CreditCard className="w-3.5 h-3.5" /> : medio === 'fiado' ? <Clock className="w-3.5 h-3.5" /> : <Banknote className="w-3.5 h-3.5" />;
-  const style =
-    medio === 'tarjeta'
-      ? 'bg-blue-50 text-blue-700'
-      : medio === 'fiado'
-      ? 'bg-amber-50 text-amber-700'
-      : 'bg-emerald-50 text-emerald-700';
+  const { Icono, color } = MEDIO_ESTILO[medio];
   return (
-    <span className={cn('inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium', style)}>
-      {icon}
+    <span className={cn('inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium', color)}>
+      <Icono className="w-3.5 h-3.5" />
       {MEDIO_LABEL[medio]}
     </span>
   );
@@ -117,9 +112,9 @@ export default function Historial() {
             className="px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-slate-500"
           >
             <option value="">Todos</option>
-            <option value="efectivo">Efectivo</option>
-            <option value="tarjeta">Tarjeta</option>
-            <option value="fiado">Fiado</option>
+            {Object.entries(MEDIO_LABEL).map(([valor, nombre]) => (
+              <option key={valor} value={valor}>{nombre}</option>
+            ))}
           </select>
         </div>
         <div>
