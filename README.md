@@ -63,23 +63,16 @@ npm run dev:web
 
 Vite reenvía `/api` a la API, así que el navegador usa una sola dirección.
 
-Base de datos local (PostgreSQL 17), una sola vez:
+Base de datos local (PostgreSQL 17):
 
 ```bash
-createuser --pwprompt ferreteria
-createdb --owner=ferreteria --template=template0 --encoding=UTF8 --locale-provider=icu --icu-locale=es-CL ferreteria
-psql -h localhost -U ferreteria -d ferreteria -v ON_ERROR_STOP=1 -f db/schema.sql
+npm run preparar-base
 ```
 
-La clave elegida va en `DATABASE_URL`, dentro de `.env.local`.
+La primera vez crea la base y guarda su clave en `.env.local`. Después de bajar cambios, aplica las
+migraciones nuevas de `db/migrations`. Con PostgreSQL de Homebrew, antepón `PGUSER=$(whoami)`.
 
-Si la base ya existía, aplica solo las migraciones nuevas de `db/migrations`.
-
-Para preparar variables locales:
-
-```bash
-cp .env.example .env.local
-```
+Para instalarlo en la ferretería, sigue [instalacion/LEEME.md](instalacion/LEEME.md).
 
 No subir archivos `.env.local` ni secretos reales al repositorio.
 
@@ -135,7 +128,7 @@ src/
 
 1. Mantener lint, tests y build en verde.
 2. Documentar variables de entorno futuras en `.env.example`.
-3. Instalar la base y la API como servicio en Windows.
+3. Agregar el respaldo diario de la base.
 4. Probar la API localmente.
 5. Conectar inventario a datos reales.
 6. Conectar POS a ventas reales con descuento de stock atomico.
