@@ -288,6 +288,20 @@ create table if not exists boletas (
   check (estado = 'por_emitir' or (folio is not null and xml is not null and emitida is not null))
 );
 
+create table if not exists impresora (
+  -- Una sola fila: hay una impresora por ferretería.
+  id boolean primary key default true check (id),
+  -- El nombre que tiene en Windows. Sin nombre está apagada.
+  nombre text,
+  -- Letras por línea: 48 en papel de 80 mm y 32 en el de 58 mm.
+  ancho integer not null default 48 check (ancho in (32, 48)),
+  al_vender boolean not null default true,
+  cajon boolean not null default true,
+  sin_tildes boolean not null default false,
+  encabezado text not null default 'Ferretería ASR',
+  pie text not null default 'Gracias por su compra'
+);
+
 create index if not exists idx_productos_categoria_id on productos(categoria_id);
 create index if not exists idx_productos_proveedor_id on productos(proveedor_id);
 create index if not exists idx_productos_codigo_barra on productos(codigo_barra);
@@ -354,6 +368,7 @@ alter table detalle_devoluciones enable row level security;
 alter table ajustes_stock enable row level security;
 alter table usuarios enable row level security;
 alter table boletas enable row level security;
+alter table impresora enable row level security;
 alter table sesiones enable row level security;
 
 create or replace function set_updated_at()
@@ -1484,3 +1499,5 @@ values
   ('Eléctrico'),
   ('Plomería')
 on conflict (nombre) do nothing;
+
+insert into impresora default values on conflict (id) do nothing;

@@ -133,7 +133,7 @@ function mapVentaListFromDb(row: Row) {
   };
 }
 
-async function buscarVenta(id: unknown) {
+export async function buscarVenta(id: unknown) {
   const row = await consultarUna(`${SELECT_VENTAS} where v.id = $1`, [id], 'Venta no encontrada');
   const items = await consultar(
     `select d.*, p.nombre, p.codigo_barra, p.unidad
