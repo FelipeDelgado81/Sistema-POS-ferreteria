@@ -101,7 +101,7 @@ describe('/api/fiados', () => {
     const { body } = await llamar('get', `/fiados?clienteId=${id}&estado=pendiente`);
     expect(body).toEqual([
       {
-        id: fiadoId, ventaId: expect.any(String), clienteId: id, montoOriginal: 1000,
+        id: fiadoId, ventaId: expect.any(String), clienteId: id, montoOriginal: 1000, devuelto: 0,
         saldoPendiente: 1000, estado: 'pendiente', fecha: expect.any(String), abonos: [],
       },
     ]);

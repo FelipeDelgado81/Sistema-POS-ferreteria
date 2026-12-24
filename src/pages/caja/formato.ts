@@ -9,7 +9,7 @@ export const hora = (iso: string) =>
 export const dia = (fecha: string) => fecha.split('-').reverse().join('-');
 
 export function montoLinea(l: CajaLinea): string {
-  if (l.tipo === 'retiro') return `- ${money(l.monto)}`;
+  if (l.tipo === 'retiro' || l.tipo === 'devolucion') return `- ${money(l.monto)}`;
   if (l.tipo === 'apertura') return money(l.monto);
   return `+ ${money(l.monto)}`;
 }

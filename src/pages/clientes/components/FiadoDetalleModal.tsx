@@ -128,6 +128,13 @@ export default function FiadoDetalleModal({ cliente, onClose }: Props) {
                     </div>
                   </div>
 
+                  {fiado.devuelto > 0 && (
+                    <p className="flex justify-between gap-2 text-xs text-slate-500 border-t border-slate-100 pt-2">
+                      <span>Productos devueltos</span>
+                      <span className="text-emerald-600 font-medium">{clp(fiado.devuelto)}</span>
+                    </p>
+                  )}
+
                   {fiado.abonos.length > 0 && (
                     <ul className="text-xs text-slate-500 space-y-1 border-t border-slate-100 pt-2">
                       {fiado.abonos.map((a) => (

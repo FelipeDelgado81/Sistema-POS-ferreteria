@@ -9,12 +9,13 @@ const router = Router();
 
 router.use(requireAuth);
 
+// Lo devuelto se descuenta en la fecha de la venta, igual que una venta anulada.
 // $1: desde. $2: formato de la clave. $3: claves del período.
 const VENTAS_DEL_PERIODO = `
   with del_periodo as (
     select *
     from (
-      select id, total, to_char(fecha at time zone 'America/Santiago', $2) as clave
+      select id, total - devuelto as total, (devuelto > 0 and devuelto = total) as devuelta, to_char(fecha at time zone 'America/Santiago', $2) as clave
       from ventas
       where estado = 'completada' and fecha >= $1
     ) v
@@ -32,7 +33,7 @@ router.get(
     const [ventas, categorias] = await Promise.all([
       consultar(
         `${VENTAS_DEL_PERIODO}
-         select clave, sum(total) as total, count(*) as cantidad
+         select clave, sum(total) as total, count(*) filter (where not devuelta) as cantidad
          from del_periodo
          group by clave`,
         params,
@@ -41,12 +42,13 @@ router.get(
         `${VENTAS_DEL_PERIODO}
          select
            coalesce(c.nombre, 'Sin categoría') as name,
-           sum(d.total) as total,
-           sum(d.cantidad * d.precio_compra_unitario) as costo
+           sum(d.total - d.total_devuelto) as total,
+           sum((d.cantidad - d.cantidad_devuelta) * d.precio_compra_unitario) as costo
          from del_periodo v
          join detalle_ventas d on d.venta_id = v.id
          join productos p on p.id = d.producto_id
          left join categorias c on c.id = p.categoria_id
+         where d.cantidad > d.cantidad_devuelta
          group by 1
          order by 2 desc, 1`,
         params,

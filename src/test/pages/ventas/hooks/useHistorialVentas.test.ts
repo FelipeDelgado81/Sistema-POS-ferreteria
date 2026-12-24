@@ -24,6 +24,7 @@ const ventas: VentaListItem[] = [
     subtotal: 10000,
     descuentoMonto: 0,
     total: 10000,
+    devuelto: 0,
     medioPago: 'efectivo',
     pagoEfectivo: 10000,
     estado: 'completada',
@@ -37,6 +38,7 @@ const ventas: VentaListItem[] = [
     subtotal: 5000,
     descuentoMonto: 0,
     total: 5000,
+    devuelto: 0,
     medioPago: 'tarjeta',
     pagoEfectivo: 0,
     estado: 'anulada',
@@ -54,8 +56,12 @@ const detalle: VentaDetalle = {
   redondeo: 0,
   montoRecibido: 10000,
   vuelto: 0,
+  mediosDevolucion: ['efectivo'],
+  devoluciones: [],
   items: [
     {
+      id: 'd1',
+      cantidadDevuelta: 0,
       productoId: 'p1',
       productoNombre: 'Martillo', unidad: 'unidad',
       codigo: '123',

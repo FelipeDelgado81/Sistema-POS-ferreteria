@@ -45,7 +45,7 @@ export function useHistorialVentas() {
 
   const totalPeriodo = ventas
     .filter((v) => v.estado === 'completada')
-    .reduce((sum, v) => sum + v.total, 0);
+    .reduce((sum, v) => sum + v.total - v.devuelto, 0);
 
   async function handleAnular() {
     if (!ventaAAnular) return;

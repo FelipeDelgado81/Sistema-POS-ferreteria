@@ -27,6 +27,12 @@ function partesDeVenta(v: Row) {
   return [v.medio_pago === 'tarjeta' ? tarjeta : efectivo];
 }
 
+const DEVUELTO_A: Record<string, string> = {
+  tarjeta: 'a la tarjeta',
+  transferencia: 'por transferencia',
+  fiado: 'descontada de la deuda',
+};
+
 async function buildCajaActual(cajaRow: Row | null) {
   if (!cajaRow) return null;
 
@@ -53,13 +59,35 @@ async function buildCajaActual(cajaRow: Row | null) {
     [cajaRow.id],
   );
 
+  // Lo que se devolvió a la tarjeta, por transferencia o de una deuda. El efectivo ya
+  // está en los movimientos, como retiro.
+  const devoluciones = await consultar(
+    `select d.fecha, d.venta_id, d.usuario_nombre, d.medio_otro, d.monto_otro, d.monto_deuda
+     from devoluciones d
+     join caja_diaria c on c.id = $1
+     where (d.monto_otro > 0 or d.monto_deuda > 0)
+       and d.fecha >= c.created_at
+       and (d.fecha at time zone 'America/Santiago')::date = c.fecha
+       and (c.closed_at is null or d.fecha <= c.closed_at)
+     order by d.fecha, d.id`,
+    [cajaRow.id],
+  );
+  const devuelto = devoluciones.flatMap((d) =>
+    [
+      { medio: d.medio_otro as string, monto: Number(d.monto_otro), devolucion: d },
+      { medio: 'fiado', monto: Number(d.monto_deuda), devolucion: d },
+    ].filter((parte) => parte.monto > 0),
+  );
+  const sumarDevuelto = (medio: string) =>
+    devuelto.reduce((suma, d) => (d.medio === medio ? suma + d.monto : suma), 0);
+
   const cobros = ventas.flatMap((v) => partesDeVenta(v).map((parte) => ({ ...parte, venta: v })));
   const sumar = (tipo: (typeof cobros)[number]['tipo']) =>
     cobros.reduce((suma, c) => (c.tipo === tipo ? suma + c.monto : suma), 0);
   const ventasEfectivo = sumar('venta_efectivo');
-  const ventasTarjeta = sumar('venta_tarjeta');
-  const ventasTransferencia = sumar('venta_transferencia');
-  const ventasFiado = sumar('venta_fiado');
+  const ventasTarjeta = sumar('venta_tarjeta') - sumarDevuelto('tarjeta');
+  const ventasTransferencia = sumar('venta_transferencia') - sumarDevuelto('transferencia');
+  const ventasFiado = sumar('venta_fiado') - sumarDevuelto('fiado');
 
   let ingresos = 0;
   let retiros = 0;
@@ -85,6 +113,13 @@ async function buildCajaActual(cajaRow: Row | null) {
       descripcion: `Venta #${String(venta.id).slice(0, 8)}${venta.medio_pago === 'mixto' ? ' (pago mixto)' : ''}`,
       monto,
       usuario: venta.usuario_nombre || '',
+    })),
+    ...devuelto.map(({ medio, monto, devolucion }) => ({
+      hora: devolucion.fecha as Date,
+      tipo: 'devolucion' as const,
+      descripcion: `Devolución de la venta #${String(devolucion.venta_id).slice(0, 8)}, ${DEVUELTO_A[medio]}`,
+      monto,
+      usuario: devolucion.usuario_nombre || '',
     })),
     ...movimientos.map((m) => ({
       hora: m.created_at as Date,

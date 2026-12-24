@@ -94,6 +94,7 @@ function mapVentaListFromDb(row: Row) {
     subtotal: Number(row.subtotal),
     descuentoMonto: Number(row.descuento_monto),
     total: Number(row.total),
+    devuelto: Number(row.devuelto),
     medioPago: row.medio_pago,
     pagoEfectivo: Number(row.pago_efectivo),
     estado: row.estado,
@@ -112,6 +113,26 @@ async function buscarVenta(id: unknown) {
      order by p.nombre, d.id`,
     [id],
   );
+  // Las de una venta anulada no tienen productos: se anuló completa.
+  const devoluciones = await consultar(
+    `select d.*, json_agg(
+       json_build_object('productoNombre', p.nombre, 'unidad', p.unidad, 'cantidad', dd.cantidad) order by p.nombre
+     ) as items
+     from devoluciones d
+     join detalle_devoluciones dd on dd.devolucion_id = d.id
+     join detalle_ventas dv on dv.id = dd.detalle_venta_id
+     join productos p on p.id = dv.producto_id
+     where d.venta_id = $1
+     group by d.id
+     order by d.fecha, d.id`,
+    [id],
+  );
+  const abonos = await consultar(
+    'select distinct a.medio_pago from abonos_fiados a join fiados f on f.id = a.fiado_id where f.venta_id = $1',
+    [id],
+  );
+  const entroPor = (medio: string) =>
+    row.medio_pago === medio || (medio === 'tarjeta' && row.medio_pago === 'mixto') || abonos.some((a) => a.medio_pago === medio);
 
   return {
     ...mapVentaListFromDb(row),
@@ -122,12 +143,28 @@ async function buscarVenta(id: unknown) {
     pagoTarjeta: Number(row.pago_tarjeta),
     redondeo: Number(row.redondeo),
     vuelto: row.vuelto != null ? Number(row.vuelto) : null,
+    // Por dónde se le puede devolver la plata al cliente.
+    mediosDevolucion: ['efectivo', ...['tarjeta', 'transferencia'].filter(entroPor)],
+    devoluciones: devoluciones.map((d) => ({
+      id: d.id,
+      fecha: d.fecha,
+      motivo: d.motivo,
+      usuario: d.usuario_nombre,
+      monto: Number(d.monto),
+      efectivo: Number(d.monto_efectivo),
+      otro: Number(d.monto_otro),
+      medioOtro: d.medio_otro,
+      deuda: Number(d.monto_deuda),
+      items: d.items,
+    })),
     items: items.map((d) => ({
+      id: d.id,
       productoId: d.producto_id,
       productoNombre: d.nombre,
       codigo: d.codigo_barra,
       unidad: d.unidad,
       cantidad: Number(d.cantidad),
+      cantidadDevuelta: Number(d.cantidad_devuelta),
       precioUnitario: Number(d.precio_unitario),
       total: Number(d.total),
     })),
@@ -181,6 +218,55 @@ router.post(
       req.body?.devolverEfectivo !== false,
     ]);
 
+    res.status(200).json(await buscarVenta(req.params.id));
+  }),
+);
+
+function leerDevolucion(payload: Payload): [string, string] {
+  if (!Array.isArray(payload?.items) || payload.items.length === 0) {
+    throw createHttpError(400, 'Elige al menos un producto para devolver');
+  }
+  if (!payload.items.every((item: Payload) => esCantidad(item.cantidad))) {
+    throw createHttpError(400, CANTIDAD_INVALIDA);
+  }
+  if (!['efectivo', 'tarjeta', 'transferencia'].includes(payload.medio)) {
+    throw createHttpError(400, 'Se devuelve en efectivo, a la tarjeta o por transferencia');
+  }
+  const items = payload.items.map((item: Payload) => ({ detalle_id: item.detalleId, cantidad: item.cantidad }));
+  return [JSON.stringify(items), payload.medio];
+}
+
+// Cuánto hay que devolver, para mostrarlo antes de confirmar. No guarda nada.
+router.post(
+  '/:id/devolver/calcular',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const [fila] = await consultar('select * from calcular_devolucion($1, $2, $3)', [
+      req.params.id,
+      ...leerDevolucion(req.body),
+    ]);
+    res.status(200).json({
+      monto: Number(fila.monto),
+      efectivo: Number(fila.efectivo),
+      otro: Number(fila.otro),
+      deuda: Number(fila.deuda),
+    });
+  }),
+);
+
+router.post(
+  '/:id/devolver',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    await consultar('select devolver_productos($1, $2, $3, $4, $5, $6)', [
+      req.params.id,
+      ...leerDevolucion(req.body),
+      String(req.body.motivo || '').trim() || null,
+      req.user?.id,
+      req.user?.name,
+    ]);
     res.status(200).json(await buscarVenta(req.params.id));
   }),
 );

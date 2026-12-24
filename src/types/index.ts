@@ -51,6 +51,8 @@ export interface Fiado {
   ventaId: string | null;
   clienteId: string;
   montoOriginal: number | null;
+  // Lo que bajó la deuda por devolver productos.
+  devuelto: number;
   saldoPendiente: number;
   estado: FiadoEstado;
   fecha: string;
@@ -122,6 +124,8 @@ export interface VentaListItem {
   subtotal: number;
   descuentoMonto: number;
   total: number;
+  // Parte del total que se devolvió después.
+  devuelto: number;
   medioPago: MedioPago;
   pagoEfectivo: number;
   estado: VentaEstado;
@@ -129,12 +133,38 @@ export interface VentaListItem {
   vendedorNombre: string | null;
 }
 
+export interface DevolucionForm {
+  items: { detalleId: string; cantidad: number }[];
+  medio: MedioAbono;
+  motivo?: string;
+}
+
+export interface DevolucionMontos {
+  monto: number;
+  efectivo: number;
+  // A la tarjeta o por transferencia.
+  otro: number;
+  // Lo que baja la deuda de un fiado.
+  deuda: number;
+}
+
+export interface Devolucion extends DevolucionMontos {
+  id: string;
+  fecha: string;
+  motivo: string | null;
+  usuario: string | null;
+  medioOtro: MedioAbono | null;
+  items: { productoNombre: string; unidad: Unidad; cantidad: number }[];
+}
+
 export interface VentaDetalleItem {
+  id: string;
   productoId: string;
   productoNombre: string;
   codigo: string;
   unidad: Unidad;
   cantidad: number;
+  cantidadDevuelta: number;
   precioUnitario: number;
   total: number;
 }
@@ -148,6 +178,8 @@ export interface VentaDetalle extends VentaListItem {
   redondeo: number;
   montoRecibido: number | null;
   vuelto: number | null;
+  mediosDevolucion: MedioAbono[];
+  devoluciones: Devolucion[];
   items: VentaDetalleItem[];
 }
 
@@ -333,6 +365,7 @@ export type CajaLineaTipo =
   | 'venta_tarjeta'
   | 'venta_transferencia'
   | 'venta_fiado'
+  | 'devolucion'
   | 'ingreso'
   | 'retiro';
 
