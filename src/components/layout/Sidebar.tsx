@@ -1,6 +1,5 @@
-import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Package, ShoppingCart, Receipt, Users, Truck, Wallet, FileBarChart, Settings, UserCog } from 'lucide-react';
+import { LayoutDashboard, Package, ShoppingCart, Receipt, Users, Truck, Wallet, FileBarChart, UserCog, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -9,6 +8,7 @@ const navItems = [
   { icon: Package, label: 'Inventario', href: '/inventario' },
   { icon: ShoppingCart, label: 'Punto de Venta', href: '/ventas' },
   { icon: Receipt, label: 'Historial de Ventas', href: '/historial' },
+  { icon: FileText, label: 'Cotizaciones', href: '/cotizaciones' },
   { icon: Users, label: 'Clientes y Fiados', href: '/clientes' },
   { icon: Truck, label: 'Proveedores', href: '/proveedores' },
   { icon: Wallet, label: 'Caja', href: '/caja' },
@@ -53,13 +53,6 @@ export default function Sidebar() {
           </NavLink>
         ))}
       </nav>
-
-      <div className="p-4 border-t border-white/10 bg-asr-primary-dark">
-        <button className="flex items-center w-full px-3 py-2.5 text-white/75 hover:text-white hover:bg-white/10 rounded-lg transition-colors">
-          <Settings className="w-5 h-5 mr-3" />
-          Configuración
-        </button>
-      </div>
     </aside>
   );
 }

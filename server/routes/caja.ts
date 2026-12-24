@@ -81,6 +81,27 @@ async function buildCajaActual(cajaRow: Row | null) {
   const sumarDevuelto = (medio: string) =>
     devuelto.reduce((suma, d) => (d.medio === medio ? suma + d.monto : suma), 0);
 
+  // Lo que se abonó a deudas sin efectivo, un pago por línea aunque cubra varias, para
+  // calzarlo con el banco. El efectivo ya está en los movimientos, como ingreso.
+  const abonos = await consultar(
+    `select min(a.fecha) as fecha, a.medio_pago, sum(a.monto) as monto, min(a.usuario) as usuario,
+            min(cl.razon_social) as cliente
+     from abonos_fiados a
+     join fiados f on f.id = a.fiado_id
+     join clientes cl on cl.id = f.cliente_id
+     join caja_diaria c on c.id = $1
+     where a.medio_pago <> 'efectivo'
+       and a.fecha >= c.created_at
+       and (a.fecha at time zone 'America/Santiago')::date = c.fecha
+       and (c.closed_at is null or a.registrado_at <= c.closed_at)
+       and (a.anulado_at is null or a.anulado_at > c.closed_at)
+     group by a.pago_id, a.medio_pago
+     order by 1, a.pago_id`,
+    [cajaRow.id],
+  );
+  const sumarAbonos = (medio: string) =>
+    abonos.reduce((suma, a) => (a.medio_pago === medio ? suma + Number(a.monto) : suma), 0);
+
   const cobros = ventas.flatMap((v) => partesDeVenta(v).map((parte) => ({ ...parte, venta: v })));
   const sumar = (tipo: (typeof cobros)[number]['tipo']) =>
     cobros.reduce((suma, c) => (c.tipo === tipo ? suma + c.monto : suma), 0);
@@ -121,6 +142,13 @@ async function buildCajaActual(cajaRow: Row | null) {
       monto,
       usuario: devolucion.usuario_nombre || '',
     })),
+    ...abonos.map((a) => ({
+      hora: a.fecha as Date,
+      tipo: `abono_${a.medio_pago}` as 'abono_tarjeta' | 'abono_transferencia',
+      descripcion: `Abono fiado - ${a.cliente}`,
+      monto: Number(a.monto),
+      usuario: a.usuario || '',
+    })),
     ...movimientos.map((m) => ({
       hora: m.created_at as Date,
       tipo: m.tipo as 'ingreso' | 'retiro',
@@ -139,6 +167,8 @@ async function buildCajaActual(cajaRow: Row | null) {
     ventasTarjeta,
     ventasTransferencia,
     ventasFiado,
+    abonosTarjeta: sumarAbonos('tarjeta'),
+    abonosTransferencia: sumarAbonos('transferencia'),
     ingresos,
     retiros,
     efectivoEsperado,

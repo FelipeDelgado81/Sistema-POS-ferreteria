@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError, type AxiosResponse } from 'axios';
@@ -222,6 +222,42 @@ describe('POS', () => {
       await userEvent.click(screen.getByRole('button', { name: '-' }));
       expect(cantidad()).toHaveValue('9');
     });
+  });
+
+  describe('atajos', () => {
+    it('F8 abre el cobro en efectivo y F9 cobra con tarjeta, como sus botones', async () => {
+      await abrir();
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+      await userEvent.keyboard('{F8}');
+      expect(screen.getByLabelText('Monto recibido')).toBeInTheDocument();
+      // Con una ventana abierta, F9 no cobra por detrás.
+      await userEvent.keyboard('{F9}');
+      expect(createVenta).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+      await userEvent.keyboard('{F9}');
+      await waitFor(() => expect(createVenta).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(createVenta).mock.calls[0][0]).toMatchObject({ medioPago: 'tarjeta' });
+    });
+
+    it('con el carrito vacío no hacen nada', async () => {
+      await abrir();
+      await userEvent.keyboard('{F8}{F9}');
+      expect(screen.queryByLabelText('Monto recibido')).not.toBeInTheDocument();
+      expect(createVenta).not.toHaveBeenCalled();
+    });
+
+    it('mantener F9 apretada cobra una sola vez', async () => {
+      await abrir();
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+      fireEvent.keyDown(window, { key: 'F9', repeat: true });
+      expect(createVenta).not.toHaveBeenCalled();
+    });
+  });
+
+  it('no muestra botones para lo que todavía no existe', async () => {
+    await abrir();
+    expect(screen.queryByTitle(/Conectar Cajón/)).not.toBeInTheDocument();
   });
 
   describe('vender sin stock', () => {

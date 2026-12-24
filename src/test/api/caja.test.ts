@@ -109,6 +109,38 @@ describe('/api/caja', () => {
     expect((await actual()).ventasFiado).toBe(600);
   });
 
+  it('muestra los abonos con tarjeta o transferencia, sin sumarlos al efectivo ni a las ventas', async () => {
+    await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    await base.db.exec(`
+      truncate clientes cascade;
+      insert into clientes (razon_social) values ('Eva');
+      insert into ventas (cliente_id, total, medio_pago, fecha) select id, 1000, 'fiado', now() - interval '3 days' from clientes;
+      insert into fiados (venta_id, cliente_id, saldo_pendiente) select v.id, v.cliente_id, 600 from ventas v;
+      insert into fiados (venta_id, cliente_id, saldo_pendiente) select v.id, v.cliente_id, 400 from ventas v;
+      select registrar_abono_cliente((select id from clientes), 700, null, 'Ana', 'transferencia');
+      select registrar_abono_cliente((select id from clientes), 100, null, 'Ana', 'tarjeta');
+      select registrar_abono_cliente((select id from clientes), 50, null, 'Ana', 'efectivo');
+    `);
+    const caja = await actual();
+    expect(caja).toMatchObject({
+      ventasTransferencia: 0, abonosTransferencia: 700, ventasTarjeta: 0, abonosTarjeta: 100, efectivoEsperado: 50,
+    });
+    // Un pago que cubrió dos deudas es una sola transferencia en el banco.
+    expect(caja.lineas.filter((l: { tipo: string }) => l.tipo.startsWith('abono'))).toEqual(
+      expect.arrayContaining([
+        { hora: expect.any(String), tipo: 'abono_transferencia', descripcion: 'Abono fiado - Eva', monto: 700, usuario: 'Ana' },
+        { hora: expect.any(String), tipo: 'abono_tarjeta', descripcion: 'Abono fiado - Eva', monto: 100, usuario: 'Ana' },
+      ]),
+    );
+
+    // Corregirlo antes del cierre lo saca; después, el cierre no cambia.
+    await base.filas("select corregir_abono((select pago_id from abonos_fiados where medio_pago = 'tarjeta'), 0, 'tarjeta')");
+    expect((await actual()).abonosTarjeta).toBe(0);
+    await llamar('post', '/caja/cerrar', { efectivoFisico: 50 });
+    await base.filas("select corregir_abono((select distinct pago_id from abonos_fiados where medio_pago = 'transferencia'), 300, 'transferencia')");
+    expect((await actual()).abonosTransferencia).toBe(700);
+  });
+
   it('suma todas las ventas aunque pasen de 1.000', async () => {
     await llamar('post', '/caja/abrir', { fondoInicial: 0 });
     await base.db.exec("insert into ventas (total, medio_pago) select 10, 'efectivo' from generate_series(1, 1500)");

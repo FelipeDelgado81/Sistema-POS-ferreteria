@@ -29,6 +29,7 @@ const SOLO_ADMIN = [
   ['delete', '/api/productos/p1'],
   ['post', '/api/productos/p1/ajuste'],
   ['post', '/api/caja/reabrir'],
+  ['post', '/api/fiados/abonos/a1/corregir'],
   ['post', '/api/ingresos'],
   ['post', '/api/proveedores'],
   ['put', '/api/proveedores/p1'],
@@ -55,7 +56,7 @@ describe('permisos por rol', () => {
     expect(res.status).not.toBe(403);
   });
 
-  it.each(['/api/productos', '/api/ventas', '/api/clientes', '/api/proveedores', '/api/ingresos', '/api/dashboard'])(
+  it.each(['/api/productos', '/api/ventas', '/api/clientes', '/api/proveedores', '/api/ingresos', '/api/dashboard', '/api/cotizaciones'])(
     'un vendedor puede consultar %s',
     async (ruta) => {
       await usarRol('seller');

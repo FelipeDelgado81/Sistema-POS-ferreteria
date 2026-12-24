@@ -43,6 +43,29 @@ function validateVentaPayload(payload: Payload): void {
   }
 }
 
+// Un vendedor no descuenta, pero sí cobra el descuento que un administrador dejó en
+// una cotización: mientras valga, y si el cliente se lleva al menos todo lo cotizado.
+async function descuentoCotizado(payload: Payload): Promise<boolean> {
+  if (!payload.cotizacionId) return false;
+  const items = payload.items.map((item: Payload) => ({ producto_id: item.productoId, cantidad: item.cantidad }));
+  const filas = await consultar(
+    `select 1
+     from cotizaciones c
+     where c.id = $1 and c.descuento_tipo = $2 and c.descuento_valor = $3 and c.tipo_precio = $4
+       and c.vence >= (now() at time zone 'America/Santiago')::date
+       and not exists (
+         select 1 from detalle_cotizaciones d
+         where d.cotizacion_id = c.id and d.cantidad > coalesce((
+           select sum(i.cantidad)
+           from jsonb_to_recordset($5::jsonb) as i(producto_id uuid, cantidad numeric)
+           where i.producto_id = d.producto_id
+         ), 0)
+       )`,
+    [payload.cotizacionId, payload.descuentoTipo, Number(payload.descuentoValor), payload.tipoPrecio, JSON.stringify(items)],
+  );
+  return filas.length > 0;
+}
+
 router.post(
   '/',
   requireAuth,
@@ -50,8 +73,13 @@ router.post(
     const payload = req.body;
     validateVentaPayload(payload);
 
-    if (Number(payload.descuentoValor || 0) !== 0 && req.user?.role !== 'admin') {
-      throw createHttpError(403, 'Solo un administrador puede aplicar descuentos');
+    if (Number(payload.descuentoValor || 0) !== 0 && req.user?.role !== 'admin' && !(await descuentoCotizado(payload))) {
+      throw createHttpError(
+        403,
+        payload.cotizacionId
+          ? 'El descuento es por la cotización completa. Solo un administrador puede cambiarlo'
+          : 'Solo un administrador puede aplicar descuentos',
+      );
     }
 
     const items = payload.items.map((item: Payload) => ({
@@ -61,7 +89,7 @@ router.post(
     }));
 
     const [{ id }] = await consultar(
-      'select procesar_venta($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) as id',
+      'select procesar_venta($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) as id',
       [
         JSON.stringify(items),
         payload.medioPago,
@@ -74,6 +102,7 @@ router.post(
         req.user?.id,
         req.user?.name,
         payload.montoTarjeta != null ? Number(payload.montoTarjeta) : null,
+        payload.cotizacionId || null,
       ],
     );
 
@@ -129,7 +158,7 @@ async function buscarVenta(id: unknown) {
     [id],
   );
   const abonos = await consultar(
-    'select distinct a.medio_pago from abonos_fiados a join fiados f on f.id = a.fiado_id where f.venta_id = $1',
+    'select distinct a.medio_pago from abonos_fiados a join fiados f on f.id = a.fiado_id where f.venta_id = $1 and a.anulado_at is null',
     [id],
   );
   const entroPor = (medio: string) =>

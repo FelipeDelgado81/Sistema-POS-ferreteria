@@ -10,6 +10,7 @@ import clientesRouter from './routes/clientes';
 import proveedoresRouter from './routes/proveedores';
 import ingresosRouter from './routes/ingresos';
 import ventasRouter from './routes/ventas';
+import cotizacionesRouter from './routes/cotizaciones';
 import cajaRouter from './routes/caja';
 import fiadosRouter from './routes/fiados';
 import dashboardRouter from './routes/dashboard';
@@ -38,6 +39,7 @@ export function createApp(web = WEB): Express {
   app.use('/api/proveedores', proveedoresRouter);
   app.use('/api/ingresos', ingresosRouter);
   app.use('/api/ventas', ventasRouter);
+  app.use('/api/cotizaciones', cotizacionesRouter);
   app.use('/api/caja', cajaRouter);
   app.use('/api/fiados', fiadosRouter);
   app.use('/api/dashboard', dashboardRouter);

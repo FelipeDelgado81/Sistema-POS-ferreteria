@@ -60,7 +60,9 @@ export default function IngresosPanel({ ingresos, estado, onOpenIngreso }: Ingre
 
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">
-                  {ingreso.items.map((item) => `+${formatearCantidad(item.cantidad, item.unidad)}`).join(' · ')}
+                  {ingreso.items.length > 3
+                    ? `${ingreso.items.length} productos`
+                    : ingreso.items.map((item) => `+${formatearCantidad(item.cantidad, item.unidad)}`).join(' · ')}
                 </span>
                 <span className="text-slate-500">{ingreso.fecha}</span>
                 <span className="font-semibold text-slate-800">

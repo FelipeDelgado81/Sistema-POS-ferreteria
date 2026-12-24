@@ -80,6 +80,8 @@ function DetalleCierre({ cierre, onClose }: { cierre: CierreCaja; onClose: () =>
                 [MEDIO_LABEL.tarjeta, caja.ventasTarjeta],
                 [MEDIO_LABEL.transferencia, caja.ventasTransferencia],
                 [MEDIO_LABEL.fiado, caja.ventasFiado],
+                ...(caja.abonosTarjeta > 0 ? [['Abonos con tarjeta', caja.abonosTarjeta] as const] : []),
+                ...(caja.abonosTransferencia > 0 ? [['Abonos por transferencia', caja.abonosTransferencia] as const] : []),
                 ['Esperado en caja', cierre.efectivoEsperado],
                 ['Contado', cierre.efectivoFisico],
               ] as const

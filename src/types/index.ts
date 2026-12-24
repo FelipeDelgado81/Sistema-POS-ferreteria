@@ -46,6 +46,10 @@ export interface AbonoFiado {
   fecha: string;
   notas: string | null;
   medioPago: MedioAbono;
+  // Un pago que cubre varias deudas deja un abono en cada una, con el mismo pagoId.
+  pagoId: string;
+  usuario: string | null;
+  anulado: { por: string | null; motivo: string | null } | null;
 }
 
 export interface Fiado {
@@ -65,6 +69,13 @@ export interface AbonoForm {
   monto: number;
   medioPago: MedioAbono;
   notas?: string;
+}
+
+// Con monto cero, el abono solo se anula.
+export interface CorregirAbonoForm {
+  monto: number;
+  medioPago: MedioAbono;
+  motivo?: string;
 }
 
 export interface Proveedor {
@@ -108,6 +119,8 @@ export interface CreateVentaPayload {
   montoRecibido?: number;
   // Solo en un pago mixto. El resto se paga en efectivo.
   montoTarjeta?: number;
+  // Mientras valga, el servidor respeta sus precios y la marca como vendida.
+  cotizacionId?: string;
 }
 
 export interface VentaResult {
@@ -192,6 +205,60 @@ export interface VentasFiltros {
   hasta?: string;
   medioPago?: MedioPago | '';
   estado?: VentaEstado | '';
+}
+
+// Cotizaciones
+export type CotizacionEstado = 'vigente' | 'vencida' | 'vendida';
+
+export interface CreateCotizacionPayload {
+  items: VentaItem[];
+  tipoPrecio: TipoPrecio;
+  totalEsperado: number;
+  descuentoTipo: DescuentoTipo;
+  descuentoValor: number;
+  clienteId?: string;
+  // Último día en que valen los precios (YYYY-MM-DD).
+  vence: string;
+}
+
+export interface CotizacionListItem {
+  id: string;
+  numero: number;
+  fecha: string;
+  vence: string;
+  estado: CotizacionEstado;
+  clienteId: string | null;
+  clienteNombre: string | null;
+  total: number;
+  vendedorNombre: string | null;
+  ventaId: string | null;
+}
+
+export interface CotizacionItem {
+  // Vacío si el producto se borró.
+  productoId: string | null;
+  nombre: string;
+  unidad: Unidad;
+  cantidad: number;
+  precioUnitario: number;
+  // Vacío si el producto ya no se vende.
+  precioHoy: number | null;
+  total: number;
+}
+
+export interface Cotizacion extends CotizacionListItem {
+  clienteRut: string | null;
+  tipoPrecio: TipoPrecio;
+  subtotal: number;
+  descuentoTipo: DescuentoTipo;
+  descuentoValor: number;
+  descuentoMonto: number;
+  items: CotizacionItem[];
+}
+
+export interface CotizacionesFiltros {
+  buscar: string;
+  estado: CotizacionEstado | '';
 }
 
 export interface CartItem extends Producto {
@@ -386,16 +453,6 @@ export interface CreateIngresoPayload {
   items: Pick<IngresoItem, 'productoId' | 'cantidad' | 'costoUnitario'>[];
 }
 
-export interface IngresoForm {
-  proveedorId: string;
-  productId: string;
-  quantity: number;
-  unitCost: number;
-  invoiceNumber: string;
-  date: string;
-  notes: string;
-}
-
 // Caja
 export type CajaEstado = 'abierta' | 'cerrada';
 export type MovimientoCajaTipo = 'ingreso' | 'retiro';
@@ -405,6 +462,8 @@ export type CajaLineaTipo =
   | 'venta_tarjeta'
   | 'venta_transferencia'
   | 'venta_fiado'
+  | 'abono_tarjeta'
+  | 'abono_transferencia'
   | 'devolucion'
   | 'ingreso'
   | 'retiro';
@@ -426,6 +485,9 @@ export interface CajaActual {
   ventasTarjeta: number;
   ventasTransferencia: number;
   ventasFiado: number;
+  // Pagos de deudas que hay que calzar con el banco. No son ventas.
+  abonosTarjeta: number;
+  abonosTransferencia: number;
   ingresos: number;
   retiros: number;
   efectivoEsperado: number;

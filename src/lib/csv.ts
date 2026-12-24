@@ -1,4 +1,5 @@
 import type { ProductoForm, ProductoImport, Unidad } from '@/types';
+import { descargar } from './archivos';
 
 // Parser CSV sin dependencias. Detecta el delimitador (`,` o `;`, este último
 // común en Excel en español), respeta campos entre comillas y quita el BOM.
@@ -246,12 +247,5 @@ export function generarPlantillaCSV(): string {
 
 export function descargarPlantillaCSV(): void {
   const blob = new Blob([`﻿${generarPlantillaCSV()}`], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'plantilla-productos.csv';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  descargar(blob, 'plantilla-productos.csv');
 }
