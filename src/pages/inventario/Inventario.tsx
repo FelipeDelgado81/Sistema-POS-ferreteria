@@ -1,11 +1,11 @@
 import { useRef, useEffect, useState } from 'react';
-import { Plus, Upload } from 'lucide-react';
+import { Plus, Truck, Upload } from 'lucide-react';
 import ConfirmDialog from '@/components/shared/ConfirmDialog';
 
 import type { Producto } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
+import { useIngresosQuery } from '@/hooks/queries/useIngresosQuery';
 import { useProductos } from './hooks/useProductos';
-import { useIngreso }   from './hooks/useIngreso';
 
 import ProductosTable  from './components/ProductosTable';
 import StockAlertPanel from './components/StockAlertPanel';
@@ -32,20 +32,9 @@ export default function Inventario() {
     DEFAULT_CATEGORIES,
   } = useProductos();
 
-  const {
-    ingresos, ingresosEstado,
-    ingresoFormData, setIngresoFormData,
-    isIngresoModalOpen, setIsIngresoModalOpen,
-    selectedIngresoProduct,
-    projectedStock,
-    ingresoTotal,
-    handleOpenIngresoModal,
-    handleIngresoProductChange,
-    handleSaveIngreso,
-    guardandoIngreso,
-    ingresoError,
-    proveedores, proveedoresEstado,
-  } = useIngreso(productos);
+  const { data: ingresos = [], status: ingresosEstado } = useIngresosQuery();
+  // null: cerrado. Sin producto, la factura parte vacía.
+  const [ingreso, setIngreso] = useState<{ producto: Producto | null } | null>(null);
 
   const [searchTerm, setSearchTerm]                 = useState('');
   const [selectedCategory, setSelectedCategory]     = useState('Todas');
@@ -87,7 +76,6 @@ export default function Inventario() {
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      {/* Header — solo "Nuevo Producto", el ingreso va por el camión en cada fila */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Inventario</h1>
@@ -103,6 +91,14 @@ export default function Inventario() {
               >
                 <Upload className="w-4 h-4" />
                 Importar
+              </button>
+              <button
+                type="button"
+                onClick={() => setIngreso({ producto: null })}
+                className="flex items-center justify-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg font-medium transition-colors shadow-sm"
+              >
+                <Truck className="w-4 h-4" />
+                Recibir factura
               </button>
               <button
                 type="button"
@@ -148,7 +144,7 @@ export default function Inventario() {
         categoryMenuRef={categoryMenuRef}
         onEdit={handleOpenModal}
         onDelete={handleDeleteClick}
-        onIngreso={handleOpenIngresoModal}
+        onIngreso={(producto) => setIngreso({ producto })}
         onAjustar={setProductoAAjustar}
         soloLectura={!esAdmin}
       />
@@ -157,7 +153,7 @@ export default function Inventario() {
       <IngresosPanel
         ingresos={ingresos}
         estado={ingresosEstado}
-        onOpenIngreso={esAdmin ? handleOpenIngresoModal : undefined}
+        onOpenIngreso={esAdmin ? () => setIngreso({ producto: null }) : undefined}
       />
 
       <ProductoModal
@@ -171,22 +167,9 @@ export default function Inventario() {
         categories={DEFAULT_CATEGORIES}
       />
 
-      <IngresoModal
-        isOpen={isIngresoModalOpen}
-        onClose={() => setIsIngresoModalOpen(false)}
-        ingresoFormData={ingresoFormData}
-        setIngresoFormData={setIngresoFormData}
-        productos={productos}
-        proveedores={proveedores}
-        proveedoresEstado={proveedoresEstado}
-        handleIngresoProductChange={handleIngresoProductChange}
-        handleSaveIngreso={handleSaveIngreso}
-        selectedIngresoProduct={selectedIngresoProduct}
-        projectedStock={projectedStock}
-        ingresoTotal={ingresoTotal}
-        guardando={guardandoIngreso}
-        error={ingresoError}
-      />
+      {ingreso && (
+        <IngresoModal producto={ingreso.producto} productos={productos} onClose={() => setIngreso(null)} />
+      )}
 
       {productoAAjustar && (
         <AjusteStockModal producto={productoAAjustar} onClose={() => setProductoAAjustar(null)} />
