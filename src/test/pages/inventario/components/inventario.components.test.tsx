@@ -20,6 +20,7 @@ function alertPanelProps(overrides = {}) {
     lowStockProducts:         todosAlerta,
     criticalLowStockProducts: sinStock,
     warningLowStockProducts:  stockBajo,
+    porContar:                0,
     estimatedRestockCost,
     showOnlyLowStock:         false,
     setShowOnlyLowStock:      vi.fn(),
@@ -57,6 +58,7 @@ describe('StockAlertPanel', () => {
         lowStockProducts={[]}
         criticalLowStockProducts={[]}
         warningLowStockProducts={[]}
+        porContar={0}
         estimatedRestockCost={0}
         showOnlyLowStock={false}
         setShowOnlyLowStock={vi.fn()}
@@ -68,6 +70,11 @@ describe('StockAlertPanel', () => {
   it('muestra el conteo correcto de sin stock', () => {
     render(<StockAlertPanel {...alertPanelProps()} />);
     expect(screen.getByText(String(sinStock.length))).toBeInTheDocument();
+  });
+
+  it('avisa cuántos hay que contar, aunque no haya stock bajo', () => {
+    render(<StockAlertPanel {...alertPanelProps({ lowStockProducts: [], porContar: 47 })} />);
+    expect(screen.getByText('47')).toBeInTheDocument();
   });
 
   it('muestra el conteo correcto de stock bajo', () => {

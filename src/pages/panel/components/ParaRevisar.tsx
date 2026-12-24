@@ -29,6 +29,12 @@ export default function ParaRevisar({ datos }: { datos: PanelData }) {
     ]);
   }
   if (fiados.atrasado > 0) avisos.push(['/clientes', `${money(fiados.atrasado)} fiados hace más de 30 días sin pagar`]);
+  if (inventario.porContar > 0) {
+    avisos.push([
+      '/inventario',
+      `Hay que contar ${inventario.porContar === 1 ? '1 producto' : `${inventario.porContar} productos`}: se vendió sin figurar en el stock`,
+    ]);
+  }
   if (inventario.bajoStock > 0) {
     avisos.push([
       '/inventario',

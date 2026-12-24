@@ -130,7 +130,8 @@ router.put(
   '/:id',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    validateProductoPayload(req.body);
+    // El formulario trae el stock, que aquí no se usa y puede ser negativo.
+    validateProductoPayload({ ...req.body, stock: 0 });
     const p = productoToDb(req.body, await resolverCategorias([req.body]));
 
     // El stock no se edita aquí: pisaría las ventas hechas con el formulario abierto.

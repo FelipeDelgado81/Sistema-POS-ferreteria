@@ -17,6 +17,8 @@ export interface Producto {
   stock: number;
   minStock: number;
   active: boolean;
+  // Se vendió sin que figurara en el stock y nadie lo ha contado desde entonces.
+  porContar?: { cantidad: number; desde: string } | null;
 }
 
 export interface Categoria {
@@ -90,6 +92,8 @@ export type TipoPrecio = 'minorista' | 'mayorista';
 export interface VentaItem {
   productoId: string;
   cantidad: number;
+  // No figura en el stock, pero quien atiende confirmó que lo tiene.
+  sinStock?: boolean;
 }
 
 export interface CreateVentaPayload {
@@ -248,6 +252,8 @@ export interface CotizacionesFiltros {
 
 export interface CartItem extends Producto {
   quantity: number;
+  // Confirmado: se vende aunque no figure en el stock.
+  sinStock?: boolean;
 }
 
 // Dashboard
@@ -301,6 +307,8 @@ export interface PanelData {
     valor: number;
     sinCosto: number;
     bajoStock: number;
+    // Vendidos sin que figuraran en el stock.
+    porContar: number;
     porReponer: { nombre: string; unidad: Unidad; stock: number; minimo: number }[];
   };
 }

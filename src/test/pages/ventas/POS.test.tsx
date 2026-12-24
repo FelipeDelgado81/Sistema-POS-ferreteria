@@ -202,7 +202,7 @@ describe('POS', () => {
       });
     });
 
-    it.each(['0', '1,5', '11', 'x'])('con la cantidad %s de un producto por unidad no deja cobrar', async (texto) => {
+    it.each(['0', '1,5', 'x'])('con la cantidad %s de un producto por unidad no deja cobrar', async (texto) => {
       await abrir();
       await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
       await escribir(texto);
@@ -213,15 +213,42 @@ describe('POS', () => {
       expect(tarjeta()).toBeEnabled();
     });
 
-    it('los botones suman y restan de a uno sin pasarse del stock', async () => {
+    it('los botones suman y restan de a uno', async () => {
       await abrir();
       await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
       await escribir('9');
       await userEvent.click(screen.getByRole('button', { name: '+' }));
-      await userEvent.click(screen.getByRole('button', { name: '+' }));
       expect(cantidad()).toHaveValue('10');
       await userEvent.click(screen.getByRole('button', { name: '-' }));
       expect(cantidad()).toHaveValue('9');
+    });
+  });
+
+  describe('vender sin stock', () => {
+    const cobrar = () => screen.getByRole('button', { name: /Tarjeta \(F9\)/ });
+
+    it('al pasarse del stock pide confirmar que el producto está, y se lo dice al servidor', async () => {
+      await abrir();
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+      await userEvent.clear(screen.getByLabelText('Cantidad de Martillo'));
+      await userEvent.type(screen.getByLabelText('Cantidad de Martillo'), '12');
+      expect(screen.getByText(/figuran solo 10 und/)).toBeInTheDocument();
+      expect(cobrar()).toBeDisabled();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Está aquí, vender igual' }));
+      await userEvent.click(cobrar());
+      await waitFor(() => expect(createVenta).toHaveBeenCalled());
+      expect(vi.mocked(createVenta).mock.calls[0][0].items).toEqual([{ productoId: 'p1', cantidad: 12, sinStock: true }]);
+    });
+
+    it('confirmar no deja pasar una cantidad mal escrita', async () => {
+      vi.mocked(getProductos).mockResolvedValue([{ ...martillo, stock: 0 }]);
+      await abrir();
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Está aquí, vender igual' }));
+      expect(cobrar()).toBeEnabled();
+      await userEvent.clear(screen.getByLabelText('Cantidad de Martillo'));
+      expect(cobrar()).toBeDisabled();
     });
   });
 
@@ -386,10 +413,20 @@ describe('POS', () => {
       expect(screen.getByPlaceholderText(/Escanear código/)).toHaveValue('');
     });
 
-    it('un código sin stock lo explica', async () => {
+    it('un código sin stock entra al carrito, pero hay que confirmar que está', async () => {
       await abrir();
       await buscar('222{Enter}');
-      expect(screen.getByText('"Sierra" no tiene stock')).toBeInTheDocument();
+      expect(enCarrito('Sierra')).toBeInTheDocument();
+      expect(screen.getByText(/figura sin stock/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Tarjeta \(F9\)/ })).toBeDisabled();
+    });
+
+    it('la lista muestra primero lo que tiene stock', async () => {
+      vi.mocked(getProductos).mockResolvedValue([{ ...martillo, id: 'p2', name: 'Martillo A', stock: 0 }, martillo]);
+      await abrir();
+      const nombres = screen.getAllByRole('button', { name: /Martillo/ }).map((b) => b.textContent);
+      expect(nombres[0]).toContain('Stock: 10');
+      expect(nombres[1]).toContain('Sin stock');
     });
 
     it('sin coincidencias lo avisa', async () => {

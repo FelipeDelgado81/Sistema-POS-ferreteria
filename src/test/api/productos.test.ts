@@ -97,6 +97,14 @@ describe('editar y borrar', () => {
     expect(res.body).toMatchObject({ name: 'Mazo', stock: 7 });
   });
 
+  it('se puede editar un producto que quedó con stock negativo', async () => {
+    const { id } = await crear();
+    await base.db.exec('update productos set stock = -2');
+    const res = await llamar('put', `/${id}`, { ...martillo, name: 'Mazo', stock: -2 });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ name: 'Mazo', stock: -2 });
+  });
+
   it('permite cambiar la categoría aunque el formulario traiga el id anterior', async () => {
     const producto = await crear();
     const res = await llamar('put', `/${producto.id}`, { ...producto, category: 'Pintura' });

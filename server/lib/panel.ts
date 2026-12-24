@@ -111,9 +111,10 @@ export async function calcularPanel(ahora = new Date()): Promise<Panel> {
       [inicioDiaChile(sumarDias(hoy, -30))],
     ),
     consultar(
-      `select coalesce(sum(stock * precio_compra), 0) as valor,
+      `select coalesce(sum(greatest(stock, 0) * precio_compra), 0) as valor,
               count(*) filter (where precio_compra = 0) as sin_costo,
-              count(*) filter (where stock <= stock_minimo) as bajo_stock
+              count(*) filter (where stock <= stock_minimo) as bajo_stock,
+              count(*) filter (where id in (select producto_id from productos_por_contar())) as por_contar
        from productos
        where activo`,
     ),
@@ -172,6 +173,7 @@ export async function calcularPanel(ahora = new Date()): Promise<Panel> {
       valor: Math.round(Number(inventario.valor)),
       sinCosto: Number(inventario.sin_costo),
       bajoStock: Number(inventario.bajo_stock),
+      porContar: Number(inventario.por_contar),
       porReponer: porReponer.map((p) => ({
         nombre: p.nombre,
         unidad: p.unidad,

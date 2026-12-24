@@ -6,7 +6,7 @@ import type { Producto } from '@/types';
 
 function getRowClass(product: Producto, showOnlyLowStock: boolean): string {
   if (!showOnlyLowStock) return 'hover:bg-slate-50/80 transition-colors';
-  if (product.stock === 0)               return 'bg-rose-50 hover:bg-rose-100/70 transition-colors';
+  if (product.stock <= 0)               return 'bg-rose-50 hover:bg-rose-100/70 transition-colors';
   if (product.stock <= product.minStock) return 'bg-amber-50 hover:bg-amber-100/70 transition-colors';
   return 'hover:bg-slate-50/80 transition-colors';
 }
@@ -135,13 +135,21 @@ export default function ProductosTable({
               <tr key={product.id} className={getRowClass(product, showOnlyLowStock)}>
                 <td className="px-6 py-4 font-medium text-slate-900">
                   <div className="flex items-center gap-2">
-                    {product.stock === 0 && (
+                    {product.stock <= 0 && (
                       <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" aria-label="Sin stock" />
                     )}
                     {product.stock > 0 && product.stock <= product.minStock && (
                       <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" aria-label="Stock bajo" />
                     )}
                     {product.name}
+                    {product.porContar && (
+                      <span
+                        title="Se vendió sin figurar en el stock. Cuéntalo y usa «Ajustar stock»."
+                        className="px-2 py-0.5 rounded-full text-xs font-medium bg-violet-100 text-violet-800 whitespace-nowrap"
+                      >
+                        Por contar
+                      </span>
+                    )}
                   </div>
                 </td>
                 <td className="px-6 py-4 font-mono text-xs">{product.code}</td>
@@ -162,7 +170,7 @@ export default function ProductosTable({
                 <td className="px-6 py-4">
                   <span className={cn(
                     'font-semibold',
-                    product.stock === 0
+                    product.stock <= 0
                       ? 'text-rose-600'
                       : product.stock <= product.minStock
                         ? 'text-amber-600'

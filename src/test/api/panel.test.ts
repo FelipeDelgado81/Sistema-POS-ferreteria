@@ -143,11 +143,19 @@ it('valoriza el inventario al costo y lista primero lo más urgente de reponer',
     valor: 5 * 400 + 3 * 400,
     sinCosto: 1,
     bajoStock: 2,
+    porContar: 0,
     porReponer: [
       { nombre: 'Agotado', unidad: 'unidad', stock: 0, minimo: 4 },
       { nombre: 'Justo', unidad: 'unidad', stock: 3, minimo: 3 },
     ],
   });
+});
+
+it('avisa lo que se vendió sin stock, sin restarlo del valor del inventario', async () => {
+  const id = await producto('Agotado', { stock: -2 });
+  await vender('2026-12-23T15:00:00Z', id, 2, 1000);
+  await base.db.exec('update detalle_ventas set sin_stock = 2');
+  expect((await panel()).inventario).toMatchObject({ valor: 5 * 400, porContar: 1 });
 });
 
 it('descuenta lo devuelto de ventas, ganancia, productos y medios de pago', async () => {

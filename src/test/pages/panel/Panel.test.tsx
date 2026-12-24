@@ -22,7 +22,7 @@ const datos: PanelData = {
   productos: [{ nombre: 'Taladro', unidad: 'unidad', cantidad: 2, ventas: 90000, ganancia: 21000 }],
   ventasSinCosto: 0,
   fiados: { total: 45000, clientes: 3, atrasado: 0 },
-  inventario: { valor: 5000000, sinCosto: 0, bajoStock: 0, porReponer: [] },
+  inventario: { valor: 5000000, sinCosto: 0, bajoStock: 0, porContar: 0, porReponer: [] },
 };
 const caja: CajaActual = {
   id: 'c', fecha: '2026-12-23', estado: 'abierta', fondoInicial: 1000, ventasEfectivo: 500, ventasTarjeta: 0,
@@ -69,7 +69,7 @@ it('reúne lo que hay que revisar, con el enlace para resolverlo', async () => {
     ...datos,
     ventasSinCosto: 80000,
     fiados: { total: 45000, clientes: 3, atrasado: 20000 },
-    inventario: { ...datos.inventario, sinCosto: 6, bajoStock: 2 },
+    inventario: { ...datos.inventario, sinCosto: 6, bajoStock: 2, porContar: 1 },
   });
   vi.mocked(getCajaPendiente).mockResolvedValue({ ...caja, fecha: '2026-12-22' });
   vi.mocked(getCierresCaja).mockResolvedValue([{
@@ -82,6 +82,7 @@ it('reúne lo que hay que revisar, con el enlace para resolverlo', async () => {
   expect(avisos.getByRole('link', { name: /Faltante de \$1\.000 en el cierre del 21-12-2026/ })).toHaveAttribute('href', '/caja');
   expect(avisos.getByRole('link', { name: /\$80\.000 .*ganancia real es menor/ })).toHaveAttribute('href', '/inventario');
   expect(avisos.getByRole('link', { name: /\$20\.000 .*más de 30 días/ })).toHaveAttribute('href', '/clientes');
+  expect(avisos.getByRole('link', { name: /Hay que contar 1 producto/ })).toHaveAttribute('href', '/inventario');
   expect(avisos.getByRole('link', { name: /2 productos/ })).toHaveAttribute('href', '/inventario');
 });
 

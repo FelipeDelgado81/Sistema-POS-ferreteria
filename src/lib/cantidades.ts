@@ -1,4 +1,4 @@
-import type { Producto, Unidad } from '@/types';
+import type { CartItem, Producto, Unidad } from '@/types';
 
 export const UNIDADES: Record<Unidad, { nombre: string; abreviatura: string }> = {
   unidad: { nombre: 'Unidad', abreviatura: 'und' },
@@ -28,3 +28,7 @@ export function cantidadValida(cantidad: number, { unidad, stock }: Pick<Product
   if (cantidad <= 0 || cantidad > stock || redondearCantidad(cantidad) !== cantidad) return false;
   return unidad !== 'unidad' || Number.isInteger(cantidad);
 }
+
+// La cantidad está bien escrita, alcance o no el stock.
+export const cantidadEscrita = ({ quantity, unidad }: Pick<CartItem, 'quantity' | 'unidad'>) =>
+  cantidadValida(quantity, { unidad, stock: Infinity });

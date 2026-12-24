@@ -162,6 +162,7 @@ declare
   v_vuelto numeric := null;
   v_cotizacion cotizaciones%rowtype;
   v_precios_de uuid := null;
+  v_sin_stock numeric;
 begin
   if jsonb_array_length(p_items) = 0 then
     raise exception 'La venta no contiene productos';
@@ -229,10 +230,6 @@ begin
 
     if v_producto.unidad = 'unidad' and v_cantidad <> trunc(v_cantidad) then
       raise exception '"%" se maneja en unidades enteras', v_producto.nombre;
-    end if;
-
-    if v_producto.stock < v_cantidad then
-      raise exception 'Stock insuficiente para %', v_producto.nombre;
     end if;
 
     -- El precio sale siempre de la base, nunca de lo que envía el navegador.
@@ -336,6 +333,12 @@ begin
       end
     );
 
+    -- Lo que falta en el stock se vende solo si quien atiende confirmó que lo tiene.
+    v_sin_stock := greatest(v_cantidad - greatest(v_producto.stock, 0), 0);
+    if v_sin_stock > 0 and not coalesce((v_item->>'sin_stock')::boolean, false) then
+      raise exception 'Stock insuficiente para %', v_producto.nombre;
+    end if;
+
     update productos
     set stock = stock - v_cantidad
     where id = v_producto.id;
@@ -346,7 +349,8 @@ begin
       cantidad,
       precio_unitario,
       precio_compra_unitario,
-      total
+      total,
+      sin_stock
     )
     values (
       v_venta_id,
@@ -354,7 +358,8 @@ begin
       v_cantidad,
       v_precio_unitario,
       v_producto.precio_compra,
-      round(v_cantidad * v_precio_unitario)
+      round(v_cantidad * v_precio_unitario),
+      v_sin_stock
     );
   end loop;
 

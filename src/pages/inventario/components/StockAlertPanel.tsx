@@ -8,6 +8,7 @@ interface StockAlertPanelProps {
   lowStockProducts: Producto[];
   criticalLowStockProducts: Producto[];
   warningLowStockProducts: Producto[];
+  porContar: number;
   estimatedRestockCost: number;
   showOnlyLowStock: boolean;
   setShowOnlyLowStock: (fn: (prev: boolean) => boolean) => void;
@@ -17,11 +18,12 @@ export default function StockAlertPanel({
   lowStockProducts,
   criticalLowStockProducts,
   warningLowStockProducts,
+  porContar,
   estimatedRestockCost,
   showOnlyLowStock,
   setShowOnlyLowStock,
 }: StockAlertPanelProps) {
-  if (lowStockProducts.length === 0) return null;
+  if (lowStockProducts.length === 0 && porContar === 0) return null;
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-amber-200">
@@ -52,6 +54,13 @@ export default function StockAlertPanel({
             </span>
             <span className="text-xs text-amber-600 leading-tight">Stock<br />bajo</span>
           </div>
+
+          {porContar > 0 && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-violet-50 border border-violet-200">
+              <span className="text-2xl font-bold text-violet-700 leading-none">{porContar}</span>
+              <span className="text-xs text-violet-700 leading-tight">Por<br />contar</span>
+            </div>
+          )}
 
           <div className="hidden sm:block w-px h-8 bg-slate-200" />
 

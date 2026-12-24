@@ -74,12 +74,12 @@ export default function Inventario() {
     const term = searchTerm.trim().toLowerCase();
     const matchSearch   = !term || p.name.toLowerCase().includes(term) || p.code.includes(searchTerm);
     const matchCategory = selectedCategory === 'Todas' || p.category === selectedCategory;
-    const matchStock    = !showOnlyLowStock || p.stock <= p.minStock;
+    const matchStock    = !showOnlyLowStock || p.stock <= p.minStock || !!p.porContar;
     return matchSearch && matchCategory && matchStock;
   });
 
   const lowStockProducts         = productos.filter((p) => p.stock <= p.minStock);
-  const criticalLowStockProducts = lowStockProducts.filter((p) => p.stock === 0);
+  const criticalLowStockProducts = lowStockProducts.filter((p) => p.stock <= 0);
   const warningLowStockProducts  = lowStockProducts.filter((p) => p.stock > 0);
   const estimatedRestockCost     = lowStockProducts.reduce(
     (t, p) => t + Math.max(p.minStock - p.stock, 0) * Number(p.priceBuy || 0), 0
@@ -128,6 +128,7 @@ export default function Inventario() {
         lowStockProducts={lowStockProducts}
         criticalLowStockProducts={criticalLowStockProducts}
         warningLowStockProducts={warningLowStockProducts}
+        porContar={productos.filter((p) => p.porContar).length}
         estimatedRestockCost={estimatedRestockCost}
         showOnlyLowStock={showOnlyLowStock}
         setShowOnlyLowStock={setShowOnlyLowStock}
