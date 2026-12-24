@@ -59,13 +59,13 @@ jobs:
           if ($web.Content -notmatch 'id="root"') { throw 'No se abrió la web' }
       - name: Las demas cuentas de Windows no leen ni cambian el sistema
         run: |
+          $otra = ([Security.Principal.NTAccount]'otra').Translate([Security.Principal.SecurityIdentifier]).Value
           $permitidas = 'S-1-5-18', 'S-1-5-19', 'S-1-5-32-544'
           foreach ($ruta in 'C:\ferreteria-pos', 'C:\ferreteria-pos\server\index.ts', 'C:\ferreteria-pos\.git', 'C:\ferreteria-pos\node_modules', 'C:\ferreteria-pos\.env.local', 'C:\ferreteria-pos\logs', 'C:\ferreteria-respaldos') {
             $acl = Get-Acl $ruta
             $cuentas = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique
             if (Compare-Object $cuentas $permitidas) { throw "Pueden entrar a ${ruta}: $cuentas" }
-            $dueno = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
-            if ($dueno -like '*-10??') { throw "El dueno de $ruta es $dueno" }
+            if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $otra) { throw "El dueno de $ruta es la otra cuenta" }
           }
           # La cuenta del servicio lee el sistema, pero no lo puede cambiar.
           $servicio = (Get-Acl C:\ferreteria-pos).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-19' }

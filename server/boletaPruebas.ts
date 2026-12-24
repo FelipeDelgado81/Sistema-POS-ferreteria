@@ -3,6 +3,7 @@
 // a mano en su sitio de pruebas. La carpeta queda fuera del repositorio y de los respaldos.
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { crearCarpetaPrivada } from './lib/carpetaPrivada';
 import { generarArchivos, guardarDatos, leerSet, resumirSet } from './lib/boleta/setPruebas';
 import { abrirTerminal } from './lib/terminal';
 
@@ -10,6 +11,8 @@ const CARPETA = path.resolve(import.meta.dirname, '../../ferreteria-boletas-prue
 
 try {
   const terminal = abrirTerminal();
+  // Tendrá el certificado digital, que firma a nombre de la empresa.
+  crearCarpetaPrivada(CARPETA);
   mkdirSync(path.join(CARPETA, 'folios'), { recursive: true });
 
   if (!existsSync(path.join(CARPETA, 'datos.json'))) {

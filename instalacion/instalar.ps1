@@ -46,16 +46,38 @@ if ($respaldoAnterior) {
 }
 
 # Los SID son iguales en cualquier idioma de Windows.
-$administradores = '*S-1-5-32-544'; $sistema = '*S-1-5-18'; $servicio = '*S-1-5-19'
+$administradores = 'S-1-5-32-544'; $sistema = 'S-1-5-18'; $servicio = 'S-1-5-19'
+
+# Deja entrar solo a los administradores, a Windows y a la cuenta del servicio. En C:\, Windows
+# deja que cualquier cuenta cambie las carpetas nuevas.
+function Proteger([string]$ruta, [string]$permisoServicio) {
+  # El dueño de un archivo siempre puede devolverse los permisos: que no quede ninguno ajeno.
+  Comando { icacls $ruta /setowner "*$administradores" /T /L /Q | Out-Null }
+  $acl = New-Object Security.AccessControl.DirectorySecurity
+  $acl.SetAccessRuleProtection($true, $false)
+  foreach ($regla in @($administradores, 'FullControl'), @($sistema, 'FullControl'), @($servicio, $permisoServicio)) {
+    $cuentaRegla = [Security.Principal.SecurityIdentifier]$regla[0]
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($cuentaRegla, $regla[1], 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+  }
+  [IO.Directory]::SetAccessControl($ruta, $acl)
+  # Lo que hay adentro queda igual que la carpeta, sin permisos propios.
+  if (Get-ChildItem -Force $ruta | Select-Object -First 1) { Comando { icacls "$ruta\*" /reset /T /L /Q | Out-Null } }
+}
 
 try {
+  Paso 'Protegiendo las carpetas'
+  # Antes que nada: lo que se descargue y la clave de la base nacen protegidos.
+  Proteger $carpeta 'ReadAndExecute'
+  New-Item -ItemType Directory -Force logs | Out-Null
+  Comando { icacls logs /grant "*${servicio}:(OI)(CI)M" | Out-Null }
+  # Los respaldos tienen los datos de los clientes.
+  New-Item -ItemType Directory -Force $respaldos | Out-Null
+  Proteger $respaldos 'Modify'
+
   Paso 'Descargando los componentes'
   Comando { npm.cmd ci --no-audit --no-fund }
   Paso 'Preparando las pantallas'
   Comando { npm.cmd run build }
-  # Los respaldos tienen los datos de los clientes: que no los lean las demás cuentas.
-  New-Item -ItemType Directory -Force $respaldos | Out-Null
-  Comando { icacls $respaldos /inheritance:r /grant:r "${administradores}:(OI)(CI)F" "${sistema}:(OI)(CI)F" "${servicio}:(OI)(CI)M" | Out-Null }
   if ($anterior) {
     Paso 'Respaldando los datos antes de actualizar'
     npm.cmd run --silent respaldar
@@ -66,12 +88,7 @@ try {
   Comando { npm.cmd run --silent preparar-base }
 
   Paso 'Dejando el sistema encendido junto con Windows'
-  # .env.local tiene la clave de la base: que no la lean las demás cuentas.
-  Comando { icacls .env.local /inheritance:r /grant:r "${administradores}:F" "${sistema}:F" "${servicio}:R" | Out-Null }
-  New-Item -ItemType Directory -Force logs | Out-Null
-  Comando { icacls logs /grant "${servicio}:(OI)(CI)M" | Out-Null }
-
-  $cuenta = ([Security.Principal.SecurityIdentifier]'S-1-5-19').Translate([Security.Principal.NTAccount]).Value
+  $cuenta = ([Security.Principal.SecurityIdentifier]$servicio).Translate([Security.Principal.NTAccount]).Value
   $accion = New-ScheduledTaskAction -Execute "$PSScriptRoot\servicio.cmd" -Argument "`"$($node.Source)`"" -WorkingDirectory $carpeta
   # Parte con Windows y, si se cayó, vuelve a partir en menos de un minuto.
   $inicios = @(

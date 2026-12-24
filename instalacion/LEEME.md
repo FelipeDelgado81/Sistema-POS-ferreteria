@@ -69,6 +69,9 @@ powershell -ExecutionPolicy Bypass -File instalacion\instalar.ps1
 
 Los datos se conservan, y antes de actualizar se guarda un respaldo.
 
+El instalador cierra `C:\ferreteria-pos` y `C:\ferreteria-respaldos` a las demás cuentas de Windows. Por eso, para
+entrar a ellas hay que usar siempre PowerShell como administrador.
+
 ## Respaldos
 
 El sistema guarda solo un respaldo por día en `C:\ferreteria-respaldos`, y lo renueva cada hora mientras el
@@ -106,6 +109,9 @@ En PowerShell como administrador, dentro de `C:\ferreteria-pos`:
 ```powershell
 powershell -ExecutionPolicy Bypass -File instalacion\restaurar.ps1
 ```
+
+También vuelven los usuarios y las contraseñas de ese día: al terminar, revísalos en la pantalla **Usuarios**. Usa
+solo respaldos hechos por este sistema, porque al restaurarlos se ejecuta lo que traen.
 
 Muestra los respaldos para elegir uno. En un computador nuevo, instala primero el sistema y luego indica el
 archivo del pendrive:
@@ -147,8 +153,8 @@ npm.cmd run celular
 ```
 
 Se abre el navegador para autorizar la conexión. La primera vez también pide elegir un nombre para la dirección:
-puede ser cualquiera que esté libre. Al terminar muestra la dirección y la clave. **Anota la clave**, porque no
-se vuelve a mostrar, y reinicia el computador.
+puede ser cualquiera que esté libre. Al terminar cierra tu cuenta de Cloudflare en ese computador, y muestra la
+dirección y la clave. **Anota la clave**, porque no se vuelve a mostrar, y reinicia el computador.
 
 En el celular se entra una vez con la clave y dura 90 días. Si pierdes el teléfono o la clave, repite el segundo
 paso: la clave cambia y se cierran las entradas anteriores.
