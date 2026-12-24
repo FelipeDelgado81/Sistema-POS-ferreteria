@@ -14,9 +14,13 @@ vi.mock('@/services/productosService', () => ({
   bulkImportProductos: vi.fn(),
 }));
 vi.mock('@/services/ventasService', () => ({ createVenta: vi.fn() }));
+vi.mock('@/services/clientesService', () => ({ getClientes: vi.fn(), createCliente: vi.fn() }));
+vi.mock('@/services/sesionService', () => ({ getSesion: vi.fn() }));
 
 import { getProductos } from '@/services/productosService';
 import { createVenta } from '@/services/ventasService';
+import { createCliente, getClientes } from '@/services/clientesService';
+import { getSesion } from '@/services/sesionService';
 
 const martillo = {
   ...mockProductos[0],
@@ -43,6 +47,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(getProductos).mockResolvedValue([martillo]);
   vi.mocked(createVenta).mockResolvedValue({ id: 'v1' });
+  vi.mocked(getSesion).mockResolvedValue({ id: 'u1', usuario: 'ana', nombre: 'Ana', rol: 'seller' });
 });
 
 describe('POS', () => {
@@ -86,6 +91,50 @@ describe('POS', () => {
     await waitFor(() => expect(createVenta).toHaveBeenCalled());
     expect(vi.mocked(createVenta).mock.calls[0][0]).toMatchObject({ medioPago: 'transferencia', totalEsperado: 1000 });
     expect(await screen.findByText('Venta por $1.000 completada (Transferencia).')).toBeInTheDocument();
+  });
+
+  describe('cantidades', () => {
+    const cantidad = () => screen.getByLabelText('Cantidad de Martillo');
+    const escribir = async (texto: string) => {
+      await userEvent.clear(cantidad());
+      await userEvent.type(cantidad(), texto);
+    };
+    const tarjeta = () => screen.getByRole('button', { name: /Tarjeta/ });
+
+    it('por metro acepta decimales con coma y cobra el total redondeado', async () => {
+      vi.mocked(getProductos).mockResolvedValue([{ ...martillo, unidad: 'metro', priceRetail: 990 }]);
+      await abrir();
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+      await escribir('1,15');
+      await userEvent.click(tarjeta());
+      await waitFor(() => expect(createVenta).toHaveBeenCalled());
+      expect(vi.mocked(createVenta).mock.calls[0][0]).toMatchObject({
+        items: [{ productoId: 'p1', cantidad: 1.15 }],
+        totalEsperado: 1139,
+      });
+    });
+
+    it.each(['0', '1,5', '11', 'x'])('con la cantidad %s de un producto por unidad no deja cobrar', async (texto) => {
+      await abrir();
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+      await escribir(texto);
+      expect(cantidad()).toHaveValue(texto);
+      expect(cantidad()).toBeInvalid();
+      expect(tarjeta()).toBeDisabled();
+      await escribir('3');
+      expect(tarjeta()).toBeEnabled();
+    });
+
+    it('los botones suman y restan de a uno sin pasarse del stock', async () => {
+      await abrir();
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+      await escribir('9');
+      await userEvent.click(screen.getByRole('button', { name: '+' }));
+      await userEvent.click(screen.getByRole('button', { name: '+' }));
+      expect(cantidad()).toHaveValue('10');
+      await userEvent.click(screen.getByRole('button', { name: '-' }));
+      expect(cantidad()).toHaveValue('9');
+    });
   });
 
   describe('búsqueda', () => {

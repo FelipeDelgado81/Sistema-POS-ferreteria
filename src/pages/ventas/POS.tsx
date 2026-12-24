@@ -6,7 +6,10 @@ import { cn } from '@/lib/utils';
 import { MEDIO_LABEL } from '@/lib/mediosPago';
 import Modal from '@/components/shared/Modal';
 import { PRODUCTOS_KEY, useProductosQuery } from '@/hooks/queries/useProductosQuery';
+import { UNIDADES, cantidadValida, formatearCantidad, redondearCantidad } from '@/lib/cantidades';
+import { totalLinea } from '@/lib/montos';
 import { buscarPorCodigo, filtrarProductos } from './buscarProductos';
+import CantidadInput from './components/CantidadInput';
 import TransferenciaModal from './components/TransferenciaModal';
 import { createVenta } from '@/services/ventasService';
 import type { Producto, CartItem, MedioPago, DescuentoTipo } from '@/types';
@@ -67,40 +70,27 @@ export default function POS() {
   };
 
   const addToCart = (product: Producto) => {
-    setCart((prev) => {
-      const existing = prev.find((item) => item.id === product.id);
-      if (existing) {
-        const stockUsed = existing.quantity + 1;
-        if (stockUsed > product.stock) {
-          setErrorMessage(`Stock insuficiente para "${product.name}"`);
-          setTimeout(() => setErrorMessage(''), 2500);
-          return prev;
-        }
-        return prev.map((item) =>
-          item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
-        );
-      }
-      return [...prev, { ...product, quantity: 1 }];
-    });
+    const enCarrito = cartItems.find((item) => item.id === product.id);
+    // De un rollo puede quedar menos de un metro: parte con lo que hay.
+    const cantidad = enCarrito ? redondearCantidad(enCarrito.quantity + 1) : Math.min(1, product.stock);
+    if (cantidad > product.stock) {
+      setErrorMessage(`Stock insuficiente para "${product.name}"`);
+      setTimeout(() => setErrorMessage(''), 2500);
+      return;
+    }
+    if (enCarrito) updateQuantity(product.id, cantidad);
+    else setCart((prev) => [...prev, { ...product, quantity: cantidad }]);
   };
 
   const removeFromCart = (id: string) => setCart((prev) => prev.filter((item) => item.id !== id));
 
-  const updateQuantity = (id: string, newQuantity: number) => {
-    if (newQuantity < 1) return;
-    const product = productos.find((p) => p.id === id);
-    if (product && newQuantity > product.stock) {
-      setErrorMessage(`Stock máximo disponible: ${product.stock}`);
-      setTimeout(() => setErrorMessage(''), 2500);
-      return;
-    }
-    setCart((prev) => prev.map((item) => (item.id === id ? { ...item, quantity: newQuantity } : item)));
-  };
+  const updateQuantity = (id: string, quantity: number) =>
+    setCart((prev) => prev.map((item) => (item.id === id ? { ...item, quantity } : item)));
 
-  const subtotal = cart.reduce((sum, item) => {
-    const price = priceType === 'retail' ? item.priceRetail : item.priceWholesale;
-    return sum + price * item.quantity;
-  }, 0);
+  const precioDe = (p: Producto) => (priceType === 'retail' ? p.priceRetail : p.priceWholesale);
+
+  const subtotal = cart.reduce((sum, item) => sum + totalLinea(item.quantity, precioDe(item)), 0);
+  const sePuedeCobrar = cart.length > 0 && !processing && cart.every((item) => cantidadValida(item.quantity, item));
 
   const discountAmount =
     discount.type === 'percent'
@@ -236,9 +226,9 @@ export default function POS() {
                 >
                   <span className="font-medium text-slate-800 text-sm line-clamp-2 mb-2">{product.name}</span>
                   <span className="font-bold text-orange-600">
-                    ${(priceType === 'retail' ? product.priceRetail : product.priceWholesale).toLocaleString('es-CL')}
+                    ${precioDe(product).toLocaleString('es-CL')}
                   </span>
-                  <span className="text-xs text-slate-400 mt-1">Stock: {product.stock}</span>
+                  <span className="text-xs text-slate-400 mt-1">Stock: {formatearCantidad(product.stock, product.unidad)}</span>
                 </button>
               ))
             )}
@@ -260,7 +250,7 @@ export default function POS() {
           </div>
           {cart.length > 0 && (
             <span className="bg-orange-100 text-orange-800 text-xs font-bold px-2 py-1 rounded-full">
-              {cart.reduce((sum, item) => sum + item.quantity, 0)} items
+              {cart.length} {cart.length === 1 ? 'producto' : 'productos'}
             </span>
           )}
         </div>
@@ -274,14 +264,29 @@ export default function POS() {
           ) : (
             <div className="space-y-3">
               {cart.map((item) => {
-                const itemPrice = priceType === 'retail' ? item.priceRetail : item.priceWholesale;
+                const itemPrice = precioDe(item);
                 return (
                   <div key={item.id} className="flex gap-3 p-3 border border-slate-100 rounded-lg bg-slate-50/50">
                     <div className="flex-1 min-w-0">
                       <h4 className="font-medium text-slate-800 text-sm truncate">{item.name}</h4>
                       <div className="text-orange-600 font-semibold text-sm mt-1">
                         ${itemPrice.toLocaleString('es-CL')}
+                        {item.unidad !== 'unidad' && ` por ${UNIDADES[item.unidad].nombre.toLowerCase()}`}
                       </div>
+                      {item.quantity !== 1 && (
+                        <div className="text-slate-500 text-xs mt-0.5">
+                          Total: ${totalLinea(item.quantity, itemPrice).toLocaleString('es-CL')}
+                        </div>
+                      )}
+                      {!cantidadValida(item.quantity, item) && (
+                        <p className="text-rose-600 text-xs mt-0.5">
+                          {item.quantity > item.stock
+                            ? `Quedan ${formatearCantidad(item.stock, item.unidad)}`
+                            : item.unidad === 'unidad'
+                              ? 'Escribe una cantidad entera'
+                              : 'Escribe una cantidad, con hasta 3 decimales'}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-col items-end gap-2">
                       <button
@@ -290,21 +295,7 @@ export default function POS() {
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
-                      <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-md">
-                        <button
-                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                          className="px-2 py-1 text-slate-600 hover:bg-slate-100 font-bold"
-                        >
-                          -
-                        </button>
-                        <span className="w-6 text-center text-sm font-medium">{item.quantity}</span>
-                        <button
-                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                          className="px-2 py-1 text-slate-600 hover:bg-slate-100 font-bold"
-                        >
-                          +
-                        </button>
-                      </div>
+                      <CantidadInput item={item} onChange={(cantidad) => updateQuantity(item.id, cantidad)} />
                     </div>
                   </div>
                 );
@@ -334,7 +325,7 @@ export default function POS() {
           <div className="grid grid-cols-2 gap-3 mb-4">
             <button
               onClick={() => abrirEfectivo()}
-              disabled={cart.length === 0 || processing}
+              disabled={!sePuedeCobrar}
               className="flex flex-col items-center justify-center gap-2 py-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Banknote className="w-6 h-6" />
@@ -342,7 +333,7 @@ export default function POS() {
             </button>
             <button
               onClick={() => processSale('tarjeta', null)}
-              disabled={cart.length === 0 || processing}
+              disabled={!sePuedeCobrar}
               className="flex flex-col items-center justify-center gap-2 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <CreditCard className="w-6 h-6" />
@@ -350,7 +341,7 @@ export default function POS() {
             </button>
             <button
               onClick={() => setModal('transferencia')}
-              disabled={cart.length === 0 || processing}
+              disabled={!sePuedeCobrar}
               className="flex items-center justify-center gap-2 py-3 bg-violet-600 hover:bg-violet-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Landmark className="w-5 h-5" />
