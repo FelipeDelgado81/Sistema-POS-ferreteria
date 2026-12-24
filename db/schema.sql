@@ -340,6 +340,11 @@ begin
       else v_producto.precio_venta_minorista
     end;
 
+    -- Un precio en cero es un dato que falta, no un regalo.
+    if v_precio_unitario <= 0 then
+      raise exception '"%" no tiene precio %', v_producto.nombre, p_tipo_precio;
+    end if;
+
     -- Cada línea se redondea al peso, igual que en la pantalla de venta.
     v_subtotal := v_subtotal + round(v_cantidad * v_precio_unitario);
   end loop;

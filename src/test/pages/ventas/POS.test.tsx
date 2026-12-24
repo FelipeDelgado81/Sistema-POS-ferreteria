@@ -67,6 +67,19 @@ describe('POS', () => {
     expect(vi.mocked(createVenta).mock.calls[0][0].items[0]).not.toHaveProperty('precioUnitario');
   });
 
+  it('no cobra un producto que no tiene precio mayorista', async () => {
+    vi.mocked(getProductos).mockResolvedValue([{ ...martillo, priceWholesale: 0 }]);
+    await abrir();
+    await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+    expect(screen.getByRole('button', { name: /Efectivo/ })).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Mayorista' }));
+    expect(screen.getByText('No tiene precio mayorista')).toBeInTheDocument();
+    for (const medio of [/Efectivo/, /Tarjeta/, 'Transferencia', 'Fiado']) {
+      expect(screen.getByRole('button', { name: medio })).toBeDisabled();
+    }
+  });
+
   it('si los precios cambiaron, avisa y actualiza el carrito', async () => {
     const respuesta = { status: 400, data: { error: 'Los precios cambiaron' } } as AxiosResponse;
     vi.mocked(createVenta).mockRejectedValue(

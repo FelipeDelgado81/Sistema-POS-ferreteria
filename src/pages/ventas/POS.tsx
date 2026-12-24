@@ -104,7 +104,7 @@ export default function POS() {
   const precioDe = (p: Producto) => (priceType === 'retail' ? p.priceRetail : p.priceWholesale);
 
   const subtotal = cart.reduce((sum, item) => sum + totalLinea(item.quantity, precioDe(item)), 0);
-  const sePuedeCobrar = cart.length > 0 && !processing && cart.every((item) => cantidadValida(item.quantity, item));
+  const sePuedeCobrar = cart.length > 0 && !processing && cart.every((item) => cantidadValida(item.quantity, item) && precioDe(item) > 0);
 
   const discountAmount = montoDescuento(subtotal, descuento.tipo, descuento.valor);
   const total = subtotal - discountAmount;
@@ -238,7 +238,7 @@ export default function POS() {
                 >
                   <span className="font-medium text-slate-800 text-sm line-clamp-2 mb-2">{product.name}</span>
                   <span className="font-bold text-orange-600">
-                    ${precioDe(product).toLocaleString('es-CL')}
+                    {precioDe(product) > 0 ? `$${precioDe(product).toLocaleString('es-CL')}` : 'Sin precio'}
                   </span>
                   <span className="text-xs text-slate-400 mt-1">Stock: {formatearCantidad(product.stock, product.unidad)}</span>
                 </button>
@@ -289,6 +289,11 @@ export default function POS() {
                         <div className="text-slate-500 text-xs mt-0.5">
                           Total: ${totalLinea(item.quantity, itemPrice).toLocaleString('es-CL')}
                         </div>
+                      )}
+                      {itemPrice <= 0 && (
+                        <p className="text-rose-600 text-xs mt-0.5">
+                          No tiene precio {priceType === 'retail' ? 'de venta' : 'mayorista'}
+                        </p>
                       )}
                       {!cantidadValida(item.quantity, item) && (
                         <p className="text-rose-600 text-xs mt-0.5">
