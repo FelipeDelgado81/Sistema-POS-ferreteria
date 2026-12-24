@@ -14,7 +14,7 @@ import ImportProductosModal from './components/ImportProductosModal';
 
 export default function Inventario() {
   const {
-    productos, setProductos,
+    productos,
     formData, setFormData,
     currentProduct,
     isModalOpen, setIsModalOpen,
@@ -28,7 +28,7 @@ export default function Inventario() {
   } = useProductos();
 
   const {
-    ingresos,
+    ingresos, ingresosEstado,
     ingresoFormData, setIngresoFormData,
     isIngresoModalOpen, setIsIngresoModalOpen,
     selectedIngresoProduct,
@@ -37,8 +37,10 @@ export default function Inventario() {
     handleOpenIngresoModal,
     handleIngresoProductChange,
     handleSaveIngreso,
-    mockProveedores,
-  } = useIngreso(productos, setProductos);
+    guardandoIngreso,
+    ingresoError,
+    proveedores, proveedoresEstado,
+  } = useIngreso(productos);
 
   const [searchTerm, setSearchTerm]                 = useState('');
   const [selectedCategory, setSelectedCategory]     = useState('Todas');
@@ -135,6 +137,7 @@ export default function Inventario() {
       {/* Últimos ingresos */}
       <IngresosPanel
         ingresos={ingresos}
+        estado={ingresosEstado}
         onOpenIngreso={handleOpenIngresoModal}
       />
 
@@ -154,12 +157,15 @@ export default function Inventario() {
         ingresoFormData={ingresoFormData}
         setIngresoFormData={setIngresoFormData}
         productos={productos}
-        mockProveedores={mockProveedores}
+        proveedores={proveedores}
+        proveedoresEstado={proveedoresEstado}
         handleIngresoProductChange={handleIngresoProductChange}
         handleSaveIngreso={handleSaveIngreso}
         selectedIngresoProduct={selectedIngresoProduct}
         projectedStock={projectedStock}
         ingresoTotal={ingresoTotal}
+        guardando={guardandoIngreso}
+        error={ingresoError}
       />
 
       <ConfirmDialog

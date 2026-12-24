@@ -228,22 +228,36 @@ export interface ProveedorForm {
   email: string;
 }
 
-export interface IngresoRecord {
-  id: number;
-  proveedorId: number | string;
+// Ingresos de mercadería
+export interface IngresoItem {
+  productoId: string;
+  productoNombre: string;
+  cantidad: number;
+  costoUnitario: number;
+  total: number;
+}
+
+export interface Ingreso {
+  id: string;
+  proveedorId: string | null;
   proveedorNombre: string;
-  productId: string;
-  productName: string;
-  quantity: number;
-  unitCost: number;
-  totalCost: number;
-  invoiceNumber: string;
-  date: string;
-  notes: string;
+  fecha: string;
+  numeroDocumento: string;
+  notas: string;
+  total: number;
+  items: IngresoItem[];
+}
+
+export interface CreateIngresoPayload {
+  proveedorId: string;
+  fecha: string;
+  numeroDocumento: string;
+  notas: string;
+  items: Pick<IngresoItem, 'productoId' | 'cantidad' | 'costoUnitario'>[];
 }
 
 export interface IngresoForm {
-  proveedorId: number | string;
+  proveedorId: string;
   productId: string;
   quantity: number;
   unitCost: number;

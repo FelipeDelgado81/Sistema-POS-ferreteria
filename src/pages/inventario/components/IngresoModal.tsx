@@ -1,13 +1,8 @@
 import type { Dispatch, SetStateAction } from 'react';
 import Modal from '@/components/shared/Modal';
-import type { Producto, IngresoForm } from '@/types';
+import type { Producto, Proveedor, IngresoForm } from '@/types';
 
 const formatCurrency = (v: number) => `$${Number(v || 0).toLocaleString('es-CL')}`;
-
-interface MockProveedor {
-  id: number | string;
-  razonSocial: string;
-}
 
 interface IngresoModalProps {
   isOpen: boolean;
@@ -15,12 +10,15 @@ interface IngresoModalProps {
   ingresoFormData: IngresoForm;
   setIngresoFormData: Dispatch<SetStateAction<IngresoForm>>;
   productos: Producto[];
-  mockProveedores: MockProveedor[];
+  proveedores: Pick<Proveedor, 'id' | 'razonSocial'>[];
+  proveedoresEstado: 'pending' | 'error' | 'success';
   handleIngresoProductChange: (productId: string) => void;
   handleSaveIngreso: (e: { preventDefault(): void }) => void;
   selectedIngresoProduct: Producto | undefined;
   projectedStock: number;
   ingresoTotal: number;
+  guardando: boolean;
+  error: string | null;
 }
 
 export default function IngresoModal({
@@ -29,12 +27,15 @@ export default function IngresoModal({
   ingresoFormData,
   setIngresoFormData,
   productos,
-  mockProveedores,
+  proveedores,
+  proveedoresEstado,
   handleIngresoProductChange,
   handleSaveIngreso,
   selectedIngresoProduct,
   projectedStock,
   ingresoTotal,
+  guardando,
+  error,
 }: IngresoModalProps) {
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Ingreso de Mercadería">
@@ -46,14 +47,25 @@ export default function IngresoModal({
               required
               value={ingresoFormData.proveedorId}
               onChange={(e) =>
-                setIngresoFormData({ ...ingresoFormData, proveedorId: Number(e.target.value) })
+                setIngresoFormData({ ...ingresoFormData, proveedorId: e.target.value })
               }
               className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none"
             >
-              {mockProveedores.map((s) => (
+              <option value="" disabled>
+                {proveedoresEstado === 'pending' ? 'Cargando proveedores...' : 'Selecciona un proveedor'}
+              </option>
+              {proveedores.map((s) => (
                 <option key={s.id} value={s.id}>{s.razonSocial}</option>
               ))}
             </select>
+            {proveedoresEstado === 'error' && (
+              <p className="mt-1 text-xs text-rose-600">No se pudieron cargar los proveedores.</p>
+            )}
+            {proveedoresEstado === 'success' && proveedores.length === 0 && (
+              <p className="mt-1 text-xs text-amber-700">
+                No hay proveedores. Crea uno en la sección Proveedores.
+              </p>
+            )}
           </div>
 
           <div>
@@ -85,11 +97,12 @@ export default function IngresoModal({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Costo unitario ($)</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Costo unitario neto, sin IVA ($)</label>
             <input
               required
               type="number"
               min="0"
+              step="0.01"
               value={ingresoFormData.unitCost}
               onChange={(e) =>
                 setIngresoFormData({ ...ingresoFormData, unitCost: Number(e.target.value) })
@@ -160,6 +173,12 @@ export default function IngresoModal({
           </div>
         </div>
 
+        {error && (
+          <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700">
+            {error}
+          </p>
+        )}
+
         <div className="pt-2 flex gap-3">
           <button
             type="button"
@@ -170,9 +189,10 @@ export default function IngresoModal({
           </button>
           <button
             type="submit"
-            className="flex-1 px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-medium transition-colors"
+            disabled={guardando || proveedores.length === 0}
+            className="flex-1 px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Registrar Ingreso
+            {guardando ? 'Guardando...' : 'Registrar Ingreso'}
           </button>
         </div>
       </form>
