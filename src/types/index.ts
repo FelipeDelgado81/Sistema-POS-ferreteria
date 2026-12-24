@@ -453,16 +453,6 @@ export interface CreateIngresoPayload {
   items: Pick<IngresoItem, 'productoId' | 'cantidad' | 'costoUnitario'>[];
 }
 
-export interface IngresoForm {
-  proveedorId: string;
-  productId: string;
-  quantity: number;
-  unitCost: number;
-  invoiceNumber: string;
-  date: string;
-  notes: string;
-}
-
 // Caja
 export type CajaEstado = 'abierta' | 'cerrada';
 export type MovimientoCajaTipo = 'ingreso' | 'retiro';
