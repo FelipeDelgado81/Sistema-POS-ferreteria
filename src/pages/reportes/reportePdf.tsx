@@ -1,4 +1,5 @@
 import { Document, Page, View, Text, StyleSheet, pdf } from '@react-pdf/renderer';
+import { descargar } from '@/lib/archivos';
 import type { ReporteData } from '@/types';
 
 const ASR_BLUE = '#0057B8';
@@ -137,12 +138,5 @@ export async function descargarReportePDF(data: ReporteData, periodoLabel: strin
     <ReporteDoc data={data} periodoLabel={periodoLabel} generadoEl={generadoEl} />,
   ).toBlob();
 
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `reporte-${periodoLabel.toLowerCase().replace(/\s+/g, '-')}.pdf`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  descargar(blob, `reporte-${periodoLabel.toLowerCase().replace(/\s+/g, '-')}.pdf`);
 }

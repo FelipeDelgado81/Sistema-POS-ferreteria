@@ -104,6 +104,8 @@ export interface CreateVentaPayload {
   montoRecibido?: number;
   // Solo en un pago mixto. El resto se paga en efectivo.
   montoTarjeta?: number;
+  // Mientras valga, el servidor respeta sus precios y la marca como vendida.
+  cotizacionId?: string;
 }
 
 export interface VentaResult {
@@ -188,6 +190,60 @@ export interface VentasFiltros {
   hasta?: string;
   medioPago?: MedioPago | '';
   estado?: VentaEstado | '';
+}
+
+// Cotizaciones
+export type CotizacionEstado = 'vigente' | 'vencida' | 'vendida';
+
+export interface CreateCotizacionPayload {
+  items: VentaItem[];
+  tipoPrecio: TipoPrecio;
+  totalEsperado: number;
+  descuentoTipo: DescuentoTipo;
+  descuentoValor: number;
+  clienteId?: string;
+  // Último día en que valen los precios (YYYY-MM-DD).
+  vence: string;
+}
+
+export interface CotizacionListItem {
+  id: string;
+  numero: number;
+  fecha: string;
+  vence: string;
+  estado: CotizacionEstado;
+  clienteId: string | null;
+  clienteNombre: string | null;
+  total: number;
+  vendedorNombre: string | null;
+  ventaId: string | null;
+}
+
+export interface CotizacionItem {
+  // Vacío si el producto se borró.
+  productoId: string | null;
+  nombre: string;
+  unidad: Unidad;
+  cantidad: number;
+  precioUnitario: number;
+  // Vacío si el producto ya no se vende.
+  precioHoy: number | null;
+  total: number;
+}
+
+export interface Cotizacion extends CotizacionListItem {
+  clienteRut: string | null;
+  tipoPrecio: TipoPrecio;
+  subtotal: number;
+  descuentoTipo: DescuentoTipo;
+  descuentoValor: number;
+  descuentoMonto: number;
+  items: CotizacionItem[];
+}
+
+export interface CotizacionesFiltros {
+  buscar: string;
+  estado: CotizacionEstado | '';
 }
 
 export interface CartItem extends Producto {
