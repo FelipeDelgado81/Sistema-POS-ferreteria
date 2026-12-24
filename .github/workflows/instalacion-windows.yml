@@ -67,7 +67,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Falló la actualización' }
           $datos = @{ usuario = 'prueba'; password = 'clave-de-prueba-1' } | ConvertTo-Json
           Invoke-RestMethod http://127.0.0.1:3001/api/sesion -Method Post -ContentType application/json -Body $datos
-          if (-not (Test-Path "$([Environment]::GetFolderPath('CommonDesktopDirectory'))\Ferretería.url")) { throw 'Falta el acceso directo' }
+          # GitHub no lee bien las tildes de estos pasos: 0xED es la í.
+          $acceso = "$([Environment]::GetFolderPath('CommonDesktopDirectory'))\Ferreter$([char]0xED)a.url"
+          if (-not (Test-Path $acceso)) { throw 'Falta el acceso directo' }
       - name: Registro del sistema
         if: always()
         run: |
