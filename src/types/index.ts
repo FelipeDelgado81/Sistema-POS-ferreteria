@@ -210,6 +210,12 @@ export interface ProductoForm {
   active?: boolean;
 }
 
+export interface AjusteStockForm {
+  stockVisto: number;
+  stockContado: number;
+  motivo: string;
+}
+
 export interface BulkImportResult {
   creados: number;
   actualizados: number;

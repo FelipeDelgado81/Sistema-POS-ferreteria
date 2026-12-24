@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
+import { esFechaValida, fechaChile } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
 import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
@@ -27,20 +28,12 @@ const INGRESOS_SELECT = `
   )
 `;
 
-// Día (YYYY-MM-DD) en la zona horaria de la ferretería.
-const formatoFechaChile = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Santiago',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-
 function mapIngresoFromDb(row: Row) {
   return {
     id: row.id,
     proveedorId: row.proveedor_id ?? null,
     proveedorNombre: row.proveedores?.razon_social ?? 'Proveedor eliminado',
-    fecha: formatoFechaChile.format(new Date(row.fecha)),
+    fecha: fechaChile(new Date(row.fecha)),
     numeroDocumento: row.numero_documento || '',
     notas: row.notas || '',
     total: Number(row.total),
@@ -52,13 +45,6 @@ function mapIngresoFromDb(row: Row) {
       total: Number(d.total),
     })),
   };
-}
-
-function esFechaValida(value: unknown): boolean {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const fecha = new Date(`${value}T00:00:00Z`);
-  // Comparar de vuelta descarta días inexistentes, como el 31 de febrero.
-  return !Number.isNaN(fecha.getTime()) && fecha.toISOString().slice(0, 10) === value;
 }
 
 function validateIngresoPayload(payload: Payload): void {

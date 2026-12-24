@@ -43,6 +43,7 @@ function tableProps(overrides = {}) {
     onEdit:                vi.fn(),
     onDelete:              vi.fn(),
     onIngreso:             vi.fn(),
+    onAjustar:             vi.fn(),
     ...overrides,
   };
 }

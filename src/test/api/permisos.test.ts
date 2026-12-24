@@ -19,6 +19,8 @@ const SOLO_ADMIN = [
   ['post', '/api/productos/bulk'],
   ['put', '/api/productos/p1'],
   ['delete', '/api/productos/p1'],
+  ['post', '/api/productos/p1/ajuste'],
+  ['post', '/api/caja/reabrir'],
   ['post', '/api/ingresos'],
   ['post', '/api/proveedores'],
   ['put', '/api/proveedores/p1'],

@@ -1,4 +1,4 @@
-import type { Producto, ProductoForm, BulkImportResult } from '@/types';
+import type { AjusteStockForm, Producto, ProductoForm, BulkImportResult } from '@/types';
 import api from './api';
 
 export const getProductos = async (): Promise<Producto[]> => {
@@ -23,6 +23,11 @@ export const updateProducto = async (id: string, payload: ProductoForm): Promise
 
 export const deleteProducto = async (id: string): Promise<{ success: boolean }> => {
   const { data } = await api.delete<{ success: boolean }>(`/productos/${id}`);
+  return data;
+};
+
+export const ajustarStock = async (id: string, payload: AjusteStockForm): Promise<{ id: string }> => {
+  const { data } = await api.post<{ id: string }>(`/productos/${id}/ajuste`, payload);
   return data;
 };
 

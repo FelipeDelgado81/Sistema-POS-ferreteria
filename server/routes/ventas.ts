@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
+import { esFechaValida, finDiaChile, inicioDiaChile } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
 import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
@@ -16,6 +17,10 @@ function validateVentaPayload(payload: Payload): void {
   const mediosPago = ['efectivo', 'tarjeta', 'fiado'];
   if (!mediosPago.includes(payload.medioPago)) {
     throw createHttpError(400, `Medio de pago inválido. Use: ${mediosPago.join(', ')}`);
+  }
+
+  if (payload.medioPago === 'fiado' && !payload.clienteId) {
+    throw createHttpError(400, 'Una venta fiada necesita un cliente');
   }
 
   if (!['minorista', 'mayorista'].includes(payload.tipoPrecio)) {
@@ -154,14 +159,18 @@ router.get(
   asyncHandler(async (req, res) => {
     const { desde, hasta, medioPago, estado } = req.query as Record<string, string>;
 
+    for (const fecha of [desde, hasta]) {
+      if (fecha && !esFechaValida(fecha)) throw createHttpError(400, 'La fecha del filtro no es válida');
+    }
+
     let query = getSupabaseAdmin()
       .from('ventas')
       .select(VENTA_LIST_SELECT)
       .order('fecha', { ascending: false })
       .limit(200);
 
-    if (desde) query = query.gte('fecha', desde);
-    if (hasta) query = query.lte('fecha', `${hasta}T23:59:59.999`);
+    if (desde) query = query.gte('fecha', inicioDiaChile(desde));
+    if (hasta) query = query.lt('fecha', finDiaChile(hasta));
     if (medioPago) query = query.eq('medio_pago', medioPago);
     if (estado) query = query.eq('estado', estado);
 

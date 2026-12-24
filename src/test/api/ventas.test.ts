@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { reiniciar, responderTabla, rpc, usarRol } from './supabaseFalso';
+import { consultas, reiniciar, responderTabla, rpc, usarRol } from './supabaseFalso';
 import { createApp } from '../../../server/app';
 
 vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
@@ -49,6 +49,13 @@ describe('POST /api/ventas', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it('rechaza un fiado sin cliente', async () => {
+    const res = await post('/api/ventas', { ...venta, medioPago: 'fiado' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Una venta fiada necesita un cliente');
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it('un vendedor no puede aplicar descuentos, un administrador sí', async () => {
     const conDescuento = { ...venta, descuentoTipo: 'percent', descuentoValor: 100 };
     expect((await post('/api/ventas', conDescuento)).status).toBe(403);
@@ -56,6 +63,20 @@ describe('POST /api/ventas', () => {
 
     usarRol('admin');
     expect((await post('/api/ventas', conDescuento)).status).toBe(201);
+  });
+});
+
+describe('GET /api/ventas', () => {
+  const get = (ruta: string) => request(app).get(ruta).set('Authorization', 'Bearer token');
+
+  it('filtra por días completos en hora de Chile', async () => {
+    await get('/api/ventas?desde=2026-12-22&hasta=2026-12-23');
+    expect(consultas[0].llamadas).toContainEqual(['gte', 'fecha', '2026-12-22T03:00:00.000Z']);
+    expect(consultas[0].llamadas).toContainEqual(['lt', 'fecha', '2026-12-24T03:00:00.000Z']);
+  });
+
+  it('rechaza una fecha inválida', async () => {
+    expect((await get('/api/ventas?hasta=ayer')).status).toBe(400);
   });
 });
 

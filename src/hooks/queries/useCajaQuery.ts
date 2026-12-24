@@ -10,6 +10,7 @@ import {
   abrirCaja,
   registrarMovimiento,
   cerrarCaja,
+  reabrirCaja,
 } from '@/services/cajaService';
 
 export const CAJA_KEY = ['caja', 'actual'] as const;
@@ -41,6 +42,14 @@ export function useCerrarCaja() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (payload: CerrarCajaForm) => cerrarCaja(payload),
+    onSuccess: (caja) => qc.setQueryData(CAJA_KEY, caja),
+  });
+}
+
+export function useReabrirCaja() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => reabrirCaja(),
     onSuccess: (caja) => qc.setQueryData(CAJA_KEY, caja),
   });
 }

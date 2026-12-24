@@ -2,6 +2,7 @@ import { useRef, useEffect, useState } from 'react';
 import { Plus, Upload } from 'lucide-react';
 import ConfirmDialog from '@/components/shared/ConfirmDialog';
 
+import type { Producto } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 import { useProductos } from './hooks/useProductos';
 import { useIngreso }   from './hooks/useIngreso';
@@ -11,6 +12,7 @@ import StockAlertPanel from './components/StockAlertPanel';
 import IngresosPanel   from './components/IngresosPanel';
 import ProductoModal   from './components/ProductoModal';
 import IngresoModal    from './components/IngresoModal';
+import AjusteStockModal from './components/AjusteStockModal';
 import ImportProductosModal from './components/ImportProductosModal';
 
 export default function Inventario() {
@@ -49,6 +51,7 @@ export default function Inventario() {
   const [showOnlyLowStock, setShowOnlyLowStock]     = useState(false);
   const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
   const [isImportOpen, setIsImportOpen]             = useState(false);
+  const [productoAAjustar, setProductoAAjustar]     = useState<Producto | null>(null);
   const categoryMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -138,6 +141,7 @@ export default function Inventario() {
         onEdit={handleOpenModal}
         onDelete={handleDeleteClick}
         onIngreso={handleOpenIngresoModal}
+        onAjustar={setProductoAAjustar}
         soloLectura={!esAdmin}
       />
 
@@ -174,6 +178,10 @@ export default function Inventario() {
         guardando={guardandoIngreso}
         error={ingresoError}
       />
+
+      {productoAAjustar && (
+        <AjusteStockModal producto={productoAAjustar} onClose={() => setProductoAAjustar(null)} />
+      )}
 
       <ConfirmDialog
         isOpen={isConfirmOpen}
