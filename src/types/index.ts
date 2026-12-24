@@ -1,5 +1,7 @@
 // Domain types — shared across frontend and API layer
 
+export type Unidad = 'unidad' | 'metro' | 'kilo' | 'litro';
+
 export interface Producto {
   id: string;
   code: string;
@@ -11,6 +13,7 @@ export interface Producto {
   priceBuy: number;
   priceRetail: number;
   priceWholesale: number;
+  unidad: Unidad;
   stock: number;
   minStock: number;
   active: boolean;
@@ -40,6 +43,7 @@ export interface AbonoFiado {
   monto: number;
   fecha: string;
   notas: string | null;
+  medioPago: MedioAbono;
 }
 
 export interface Fiado {
@@ -55,6 +59,7 @@ export interface Fiado {
 
 export interface AbonoForm {
   monto: number;
+  medioPago: MedioAbono;
   notas?: string;
 }
 
@@ -68,8 +73,15 @@ export interface Proveedor {
   createdAt: string;
 }
 
-export type MedioPago = 'efectivo' | 'tarjeta' | 'fiado';
+export type MedioPago = 'efectivo' | 'tarjeta' | 'transferencia' | 'fiado';
+// Una deuda no se paga con otra deuda.
+export type MedioAbono = Exclude<MedioPago, 'fiado'>;
 export type DescuentoTipo = 'none' | 'percent' | 'fixed';
+
+export interface Descuento {
+  tipo: DescuentoTipo;
+  valor: number;
+}
 
 export type TipoPrecio = 'minorista' | 'mayorista';
 
@@ -113,6 +125,7 @@ export interface VentaDetalleItem {
   productoId: string;
   productoNombre: string;
   codigo: string;
+  unidad: Unidad;
   cantidad: number;
   precioUnitario: number;
   total: number;
@@ -146,6 +159,7 @@ export interface DashboardVentaDia {
 
 export interface DashboardTopProducto {
   nombre: string;
+  unidad: Unidad;
   cantidad: number;
   total: number;
 }
@@ -221,6 +235,8 @@ export interface ProductoForm {
   priceBuy: number;
   priceRetail: number;
   priceWholesale: number;
+  // Sin unidad, un archivo importado conserva la que ya tenía el producto.
+  unidad?: Unidad;
   stock: number;
   minStock: number;
   active?: boolean;
@@ -259,6 +275,7 @@ export interface ProveedorForm {
 export interface IngresoItem {
   productoId: string;
   productoNombre: string;
+  unidad: Unidad;
   cantidad: number;
   costoUnitario: number;
   total: number;
@@ -300,6 +317,7 @@ export type CajaLineaTipo =
   | 'apertura'
   | 'venta_efectivo'
   | 'venta_tarjeta'
+  | 'venta_transferencia'
   | 'venta_fiado'
   | 'ingreso'
   | 'retiro';
@@ -319,6 +337,7 @@ export interface CajaActual {
   fondoInicial: number;
   ventasEfectivo: number;
   ventasTarjeta: number;
+  ventasTransferencia: number;
   ventasFiado: number;
   ingresos: number;
   retiros: number;

@@ -1,6 +1,7 @@
 import { useRef, useEffect, type RefObject, type Dispatch, type SetStateAction } from 'react';
 import { Search, Filter, Edit, Trash, AlertTriangle, ClipboardCheck, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { UNIDADES, numeroCantidad } from '@/lib/cantidades';
 import type { Producto } from '@/types';
 
 function getRowClass(product: Producto, showOnlyLowStock: boolean): string {
@@ -167,9 +168,9 @@ export default function ProductosTable({
                         ? 'text-amber-600'
                         : 'text-emerald-600'
                   )}>
-                    {product.stock}
+                    {numeroCantidad(product.stock)}
                   </span>
-                  <span className="text-xs text-slate-400 ml-1">und · mín {product.minStock}</span>
+                  <span className="text-xs text-slate-400 ml-1">{UNIDADES[product.unidad].abreviatura} · mín {numeroCantidad(product.minStock)}</span>
                 </td>
                 {!soloLectura && (
                   <td className="px-6 py-4 text-right">

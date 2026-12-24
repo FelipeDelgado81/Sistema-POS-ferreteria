@@ -39,7 +39,7 @@ router.get(
         [inicioDiaChile(`${hoy.slice(0, 7)}-01`)],
       ),
       consultar(
-        `select p.nombre, sum(d.cantidad) as cantidad, sum(d.total) as total
+        `select p.nombre, p.unidad, sum(d.cantidad) as cantidad, sum(d.total) as total
          from detalle_ventas d
          join ventas v on v.id = d.venta_id
          join productos p on p.id = d.producto_id
@@ -65,6 +65,7 @@ router.get(
       ventasSemana: dias.slice(7),
       topProductos: topProductos.map((p) => ({
         nombre: p.nombre,
+        unidad: p.unidad,
         cantidad: Number(p.cantidad),
         total: Number(p.total),
       })),

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Loader2, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { Cliente } from '@/types';
+import { MEDIO_LABEL } from '@/lib/mediosPago';
+import type { Cliente, MedioAbono } from '@/types';
 import { useFiadosClienteQuery, useRegistrarAbono } from '@/hooks/queries/useFiadosQuery';
 import Modal from '@/components/shared/Modal';
 
@@ -9,6 +10,8 @@ interface Props {
   cliente: Cliente;
   onClose: () => void;
 }
+
+const MEDIOS: MedioAbono[] = ['efectivo', 'transferencia', 'tarjeta'];
 
 const clp = (n: number) => `$${n.toLocaleString('es-CL')}`;
 const fmtFecha = (iso: string) => new Date(iso).toLocaleDateString('es-CL');
@@ -20,6 +23,7 @@ export default function FiadoDetalleModal({ cliente, onClose }: Props) {
   const [abonoFiadoId, setAbonoFiadoId] = useState<string | null>(null);
   const [monto, setMonto] = useState('');
   const [notas, setNotas] = useState('');
+  const [medioPago, setMedioPago] = useState<MedioAbono>('efectivo');
 
   const pendientes = fiados.filter((f) => f.estado === 'pendiente');
   const saldoTotal = pendientes.reduce((sum, f) => sum + f.saldoPendiente, 0);
@@ -28,13 +32,14 @@ export default function FiadoDetalleModal({ cliente, onClose }: Props) {
     setAbonoFiadoId(fiadoId);
     setMonto('');
     setNotas('');
+    setMedioPago('efectivo');
   };
 
   const handleAbonar = async (e: { preventDefault(): void }, fiadoId: string, saldo: number) => {
     e.preventDefault();
     const value = Number(monto);
     if (!Number.isFinite(value) || value <= 0 || value > saldo) return;
-    await abonarMutation.mutateAsync({ fiadoId, payload: { monto: value, notas: notas || undefined } });
+    await abonarMutation.mutateAsync({ fiadoId, payload: { monto: value, medioPago, notas: notas || undefined } });
     setAbonoFiadoId(null);
     setMonto('');
     setNotas('');
@@ -124,7 +129,7 @@ export default function FiadoDetalleModal({ cliente, onClose }: Props) {
                       {fiado.abonos.map((a) => (
                         <li key={a.id} className="flex justify-between gap-2">
                           <span>
-                            {fmtFecha(a.fecha)}
+                            {fmtFecha(a.fecha)} · {MEDIO_LABEL[a.medioPago]}
                             {a.notas ? ` · ${a.notas}` : ''}
                           </span>
                           <span className="text-emerald-600 font-medium">{clp(a.monto)}</span>
@@ -150,6 +155,18 @@ export default function FiadoDetalleModal({ cliente, onClose }: Props) {
                           onChange={(e) => setMonto(e.target.value)}
                           className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
                         />
+                        <label className="flex items-center gap-2 text-sm text-slate-600">
+                          Pagado con
+                          <select
+                            value={medioPago}
+                            onChange={(e) => setMedioPago(e.target.value as MedioAbono)}
+                            className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
+                          >
+                            {MEDIOS.map((m) => (
+                              <option key={m} value={m}>{MEDIO_LABEL[m]}</option>
+                            ))}
+                          </select>
+                        </label>
                         <input
                           type="text"
                           placeholder="Notas (opcional)"

@@ -21,21 +21,28 @@ beforeEach(async () => {
 });
 
 const ajustar = (visto: number, contado: number, motivo: string | null = 'Conteo') =>
-  base.filas("select ajustar_stock($1::uuid, $2::int, $3::int, $4, null, 'Ana')", [
+  base.filas("select ajustar_stock($1::uuid, $2::numeric, $3::numeric, $4, null, 'Ana')", [
     productoId,
     visto,
     contado,
     motivo,
   ]);
-const stock = async () => (await base.filas('select stock from productos'))[0].stock;
+const stock = async () => (await base.filas('select stock::float from productos'))[0].stock;
 
 describe('ajustar_stock', () => {
   it('cambia el stock y deja registro', async () => {
     await ajustar(10, 7);
     expect(await stock()).toBe(7);
     expect(
-      await base.filas('select stock_anterior, stock_nuevo, motivo, usuario_nombre from ajustes_stock'),
+      await base.filas('select stock_anterior::float, stock_nuevo::float, motivo, usuario_nombre from ajustes_stock'),
     ).toEqual([{ stock_anterior: 10, stock_nuevo: 7, motivo: 'Conteo', usuario_nombre: 'Ana' }]);
+  });
+
+  it('acepta decimales solo si el producto se mide o se pesa', async () => {
+    await expect(ajustar(10, 7.5)).rejects.toThrow('"Martillo" se maneja en unidades enteras');
+    await base.db.exec("update productos set unidad = 'kilo'");
+    await ajustar(10, 7.5);
+    expect(await stock()).toBe(7.5);
   });
 
   it('si el stock cambió mientras se contaba, no lo pisa', async () => {

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
+import { esCantidad } from '../lib/cantidades';
 import { consultar, consultarUna } from '../lib/db';
 import { asyncHandler, createHttpError } from '../lib/http';
 import {
@@ -17,7 +18,7 @@ router.use(requireAuth);
 const MAX_IMPORT = 1000;
 
 const COLUMNAS = `codigo_barra, nombre, descripcion, categoria_id, proveedor_id, precio_compra,
-  precio_venta_minorista, precio_venta_mayorista, stock, stock_minimo, activo`;
+  precio_venta_minorista, precio_venta_mayorista, unidad, stock, stock_minimo, activo`;
 
 // Convierte un arreglo JSON ($1) en filas con los tipos de la tabla.
 const FILAS = `select ${COLUMNAS} from jsonb_populate_recordset(null::productos, $1::jsonb)`;
@@ -56,7 +57,17 @@ router.post(
     const categorias = await resolverCategorias(validos);
 
     // Deduplicar por código dentro del archivo (la última fila gana).
-    const porCodigo = new Map(validos.map((p) => [String(p.code).trim(), productoToDb(p, categorias)]));
+    const porCodigo = new Map(validos.map((p) => [String(p.code).trim(), p]));
+
+    // Un archivo sin la columna de unidad no cambia la de los que ya existen.
+    const existentes = await consultar(
+      'select codigo_barra, unidad from productos where codigo_barra = any($1::text[])',
+      [[...porCodigo.keys()]],
+    );
+    const unidades = new Map(existentes.map((p) => [p.codigo_barra, p.unidad]));
+    const productosDb = [...porCodigo].map(([codigo, p]) =>
+      productoToDb({ ...p, unidad: p.unidad || unidades.get(codigo) }, categorias),
+    );
 
     // A los que ya existen no se les toca el stock (solo cambia por ventas,
     // ingresos, anulaciones o ajustes) ni el proveedor, que no viene en el CSV.
@@ -70,10 +81,11 @@ router.post(
          precio_compra = excluded.precio_compra,
          precio_venta_minorista = excluded.precio_venta_minorista,
          precio_venta_mayorista = excluded.precio_venta_mayorista,
+         unidad = excluded.unidad,
          stock_minimo = excluded.stock_minimo,
          activo = excluded.activo
        returning xmax = 0 as creado`,
-      [JSON.stringify([...porCodigo.values()])],
+      [JSON.stringify(productosDb)],
     );
     const creados = filas.filter((f) => f.creado).length;
 
@@ -127,7 +139,7 @@ router.put(
          update productos set
            codigo_barra = $2, nombre = $3, descripcion = $4, categoria_id = $5, proveedor_id = $6,
            precio_compra = $7, precio_venta_minorista = $8, precio_venta_mayorista = $9,
-           stock_minimo = $10, activo = $11
+           stock_minimo = $10, activo = $11, unidad = $12
          where id = $1
          returning *
        )
@@ -135,6 +147,7 @@ router.put(
       [
         req.params.id, p.codigo_barra, p.nombre, p.descripcion, p.categoria_id, p.proveedor_id,
         p.precio_compra, p.precio_venta_minorista, p.precio_venta_mayorista, p.stock_minimo, p.activo,
+        p.unidad,
       ],
       NO_ENCONTRADO,
     );
@@ -159,8 +172,8 @@ router.post(
     const { stockVisto, stockContado } = req.body ?? {};
     const motivo = String(req.body?.motivo || '').trim();
 
-    if (!Number.isInteger(stockVisto) || !Number.isInteger(stockContado) || stockContado < 0) {
-      throw createHttpError(400, 'El stock contado debe ser un entero mayor o igual a cero');
+    if (!Number.isFinite(stockVisto) || (stockContado !== 0 && !esCantidad(stockContado))) {
+      throw createHttpError(400, 'El stock contado debe ser cero o más, con hasta 3 decimales');
     }
     if (!motivo) throw createHttpError(400, 'El motivo es obligatorio');
 

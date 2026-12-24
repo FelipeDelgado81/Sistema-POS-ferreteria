@@ -1,8 +1,11 @@
+import { redondearCantidad } from './cantidades';
 import { consultar } from './db';
 import { createHttpError } from './http';
 
 type Row = Record<string, any>;
 type Payload = Record<string, any>;
+
+const UNIDADES = ['unidad', 'metro', 'kilo', 'litro'];
 
 // Productos con el nombre de su categoría. `origen` permite leer la fila que
 // devuelve un insert o update.
@@ -24,6 +27,7 @@ export function mapProductoFromDb(row: Row) {
     priceBuy: Number(row.precio_compra || 0),
     priceRetail: Number(row.precio_venta_minorista || 0),
     priceWholesale: Number(row.precio_venta_mayorista || 0),
+    unidad: row.unidad,
     stock: Number(row.stock || 0),
     minStock: Number(row.stock_minimo || 0),
     active: row.activo,
@@ -44,6 +48,10 @@ export function validateProductoPayload(payload: Payload): void {
 
   if (!payload.categoryId && !String(payload.category || '').trim()) {
     throw createHttpError(400, 'La categoria es obligatoria');
+  }
+
+  if (payload.unidad && !UNIDADES.includes(payload.unidad)) {
+    throw createHttpError(400, `La unidad debe ser una de estas: ${UNIDADES.join(', ')}`);
   }
 
   const numericFields = ['priceBuy', 'priceRetail', 'priceWholesale', 'stock', 'minStock'];
@@ -75,6 +83,9 @@ export async function resolverCategorias(payloads: Payload[]): Promise<Map<strin
 // Fila de la base a partir de un payload ya validado. El nombre de la categoría
 // manda sobre el id: al editar, el formulario todavía trae el id anterior.
 export function productoToDb(payload: Payload, categorias: Map<string, string>) {
+  const unidad = payload.unidad || 'unidad';
+  const redondear = unidad === 'unidad' ? Math.round : redondearCantidad;
+
   return {
     codigo_barra: String(payload.code).trim(),
     nombre: String(payload.name).trim(),
@@ -84,8 +95,9 @@ export function productoToDb(payload: Payload, categorias: Map<string, string>) 
     precio_compra: Number(payload.priceBuy || 0),
     precio_venta_minorista: Number(payload.priceRetail || 0),
     precio_venta_mayorista: Number(payload.priceWholesale || 0),
-    stock: Math.round(Number(payload.stock || 0)),
-    stock_minimo: Math.round(Number(payload.minStock || 0)),
+    unidad,
+    stock: redondear(Number(payload.stock || 0)),
+    stock_minimo: redondear(Number(payload.minStock || 0)),
     activo: payload.active ?? true,
   };
 }

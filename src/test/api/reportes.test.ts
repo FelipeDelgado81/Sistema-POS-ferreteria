@@ -80,7 +80,7 @@ describe('GET /api/dashboard', () => {
     }
     const { topProductos } = await get('/dashboard');
     expect(topProductos.map((p: { nombre: string }) => p.nombre)).toEqual(['Clavo', 'D', 'C', 'B', 'A']);
-    expect(topProductos[0]).toEqual({ nombre: 'Clavo', cantidad: 50, total: 500 });
+    expect(topProductos[0]).toEqual({ nombre: 'Clavo', unidad: 'unidad', cantidad: 50, total: 500 });
   });
 
   it('cuenta los productos con poco stock y los clientes nuevos del mes', async () => {

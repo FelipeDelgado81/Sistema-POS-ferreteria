@@ -45,6 +45,10 @@ describe('parseNumero', () => {
     expect(parseNumero('1234,5')).toBe(1234.5);
   });
 
+  it('con cero adelante, el punto es decimal', () => {
+    expect(parseNumero('0.125')).toBe(0.125);
+  });
+
   it('ignora símbolos de moneda', () => {
     expect(parseNumero('$ 5.990')).toBe(5990);
   });
@@ -89,5 +93,13 @@ describe('procesarCSVProductos', () => {
     const { filas } = procesarCSVProductos(csv);
     expect(filas[0].fila).toBe(2);
     expect(filas[1].fila).toBe(3);
+  });
+
+  it('reconoce la unidad de medida y sus abreviaturas', () => {
+    const csv = 'Codigo;Nombre;Categoria;Unidad;Stock\n1;Cable;E;Metro;2,5\n2;Clavos;F;kg;1\n3;Foco;E;;4\n4;Tuerca;F;docena;1';
+    const { filas } = procesarCSVProductos(csv);
+    expect(filas.map((f) => f.data.unidad)).toEqual(['metro', 'kilo', undefined, undefined]);
+    expect(filas[0].data.stock).toBe(2.5);
+    expect(filas.map((f) => f.errores)).toEqual([[], [], [], ['Unidad desconocida: docena']]);
   });
 });

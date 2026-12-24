@@ -36,9 +36,12 @@ describe('/api/caja', () => {
     expect(abierta.body).toMatchObject({ estado: 'abierta', fondoInicial: 10000, efectivoEsperado: 10000 });
     expect(abierta.body.fecha).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
-    await vender(5000, 'efectivo');
-    await vender(3000, 'tarjeta');
-    await vender(2000, 'fiado');
+    // Horas distintas: dos ventas en el mismo milisegundo no tienen un orden fijo.
+    await base.db.exec("update caja_diaria set created_at = now() - interval '1 hour'");
+    await vender(5000, 'efectivo', "now() - interval '4 minutes'");
+    await vender(3000, 'tarjeta', "now() - interval '3 minutes'");
+    await vender(2000, 'fiado', "now() - interval '2 minutes'");
+    await vender(700, 'transferencia', "now() - interval '1 minute'");
     await llamar('post', '/caja/movimiento', { tipo: 'ingreso', monto: 1000 });
     const mov = await llamar('post', '/caja/movimiento', { tipo: 'retiro', monto: 4000, descripcion: ' Pan ' });
     expect(mov.status).toBe(201);
@@ -46,12 +49,13 @@ describe('/api/caja', () => {
       ventasEfectivo: 5000,
       ventasTarjeta: 3000,
       ventasFiado: 2000,
+      ventasTransferencia: 700,
       ingresos: 1000,
       retiros: 4000,
       efectivoEsperado: 12000,
     });
     expect(mov.body.lineas.map((l: { tipo: string }) => l.tipo)).toEqual([
-      'apertura', 'venta_efectivo', 'venta_tarjeta', 'venta_fiado', 'ingreso', 'retiro',
+      'apertura', 'venta_efectivo', 'venta_tarjeta', 'venta_fiado', 'venta_transferencia', 'ingreso', 'retiro',
     ]);
     expect(mov.body.lineas.at(-1)).toMatchObject({ descripcion: 'Pan', monto: 4000, usuario: 'Ana' });
 
@@ -60,8 +64,8 @@ describe('/api/caja', () => {
     expect(cerrada.body).toMatchObject({ estado: 'cerrada', efectivoFisico: 11500, diferencia: -500 });
     expect(cerrada.body.cerradaAt).toEqual(expect.any(String));
     expect(
-      await base.filas('select ventas_efectivo::int as v, efectivo_esperado::int as e from caja_diaria'),
-    ).toEqual([{ v: 5000, e: 12000 }]);
+      await base.filas('select ventas_efectivo::int as v, ventas_transferencia::int as t, efectivo_esperado::int as e from caja_diaria'),
+    ).toEqual([{ v: 5000, t: 700, e: 12000 }]);
   });
 
   it('no suma ventas anuladas, anteriores a la apertura ni posteriores al cierre', async () => {

@@ -1,19 +1,34 @@
 import { useState, useRef, useEffect } from 'react';
-import { Search, ShoppingCart, Trash2, Printer, CreditCard, Banknote, Percent, Usb, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Search, ShoppingCart, Trash2, Printer, CreditCard, Banknote, Clock, Landmark, Percent, Usb, CheckCircle2, AlertCircle } from 'lucide-react';
 import axios from 'axios';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
+import { MEDIO_LABEL } from '@/lib/mediosPago';
 import Modal from '@/components/shared/Modal';
 import { PRODUCTOS_KEY, useProductosQuery } from '@/hooks/queries/useProductosQuery';
+import { useAuth } from '@/hooks/useAuth';
+import { CAJA_KEY } from '@/hooks/queries/useCajaQuery';
+import { CLIENTES_KEY } from '@/hooks/queries/useClientesQuery';
+import { FIADOS_KEY } from '@/hooks/queries/useFiadosQuery';
+import { VENTAS_KEY } from '@/hooks/queries/useVentasQuery';
+import { UNIDADES, cantidadValida, formatearCantidad, redondearCantidad } from '@/lib/cantidades';
+import { montoDescuento, totalLinea } from '@/lib/montos';
 import { buscarPorCodigo, filtrarProductos } from './buscarProductos';
+import CantidadInput from './components/CantidadInput';
+import DescuentoModal from './components/DescuentoModal';
+import FiadoModal from './components/FiadoModal';
+import TransferenciaModal from './components/TransferenciaModal';
 import { createVenta } from '@/services/ventasService';
-import type { Producto, CartItem, MedioPago, DescuentoTipo } from '@/types';
+import type { Cliente, Producto, CartItem, MedioPago, Descuento } from '@/types';
 
 // Dibujar miles de botones haría lenta la pantalla en cada tecla.
 const MAX_VISIBLES = 60;
 
+const SIN_DESCUENTO: Descuento = { tipo: 'none', valor: 0 };
+
 export default function POS() {
   const qc = useQueryClient();
+  const { esAdmin } = useAuth();
   const { data: allProductos = [], isLoading: loadingProductos, isError } = useProductosQuery();
   const productos = allProductos.filter((p) => p.active && p.stock > 0);
 
@@ -26,10 +41,10 @@ export default function POS() {
   const [searchTerm, setSearchTerm] = useState('');
   const encontrados = filtrarProductos(productos, searchTerm);
   const [priceType, setPriceType] = useState<'retail' | 'wholesale'>('retail');
-  const [discount] = useState<{ type: DescuentoTipo; value: number }>({ type: 'none', value: 0 });
+  const [descuento, setDescuento] = useState<Descuento>(SIN_DESCUENTO);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [isCashModalOpen, setIsCashModalOpen] = useState(false);
+  const [modal, setModal] = useState<'efectivo' | 'transferencia' | 'fiado' | 'descuento' | null>(null);
   const [cashReceived, setCashReceived] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -65,64 +80,44 @@ export default function POS() {
   };
 
   const addToCart = (product: Producto) => {
-    setCart((prev) => {
-      const existing = prev.find((item) => item.id === product.id);
-      if (existing) {
-        const stockUsed = existing.quantity + 1;
-        if (stockUsed > product.stock) {
-          setErrorMessage(`Stock insuficiente para "${product.name}"`);
-          setTimeout(() => setErrorMessage(''), 2500);
-          return prev;
-        }
-        return prev.map((item) =>
-          item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
-        );
-      }
-      return [...prev, { ...product, quantity: 1 }];
-    });
-  };
-
-  const removeFromCart = (id: string) => setCart((prev) => prev.filter((item) => item.id !== id));
-
-  const updateQuantity = (id: string, newQuantity: number) => {
-    if (newQuantity < 1) return;
-    const product = productos.find((p) => p.id === id);
-    if (product && newQuantity > product.stock) {
-      setErrorMessage(`Stock máximo disponible: ${product.stock}`);
+    const enCarrito = cartItems.find((item) => item.id === product.id);
+    // De un rollo puede quedar menos de un metro: parte con lo que hay.
+    const cantidad = enCarrito ? redondearCantidad(enCarrito.quantity + 1) : Math.min(1, product.stock);
+    if (cantidad > product.stock) {
+      setErrorMessage(`Stock insuficiente para "${product.name}"`);
       setTimeout(() => setErrorMessage(''), 2500);
       return;
     }
-    setCart((prev) => prev.map((item) => (item.id === id ? { ...item, quantity: newQuantity } : item)));
+    if (enCarrito) updateQuantity(product.id, cantidad);
+    else setCart((prev) => [...prev, { ...product, quantity: cantidad }]);
   };
 
-  const subtotal = cart.reduce((sum, item) => {
-    const price = priceType === 'retail' ? item.priceRetail : item.priceWholesale;
-    return sum + price * item.quantity;
-  }, 0);
+  const removeFromCart = (id: string) => {
+    setCart((prev) => prev.filter((item) => item.id !== id));
+    // El descuento era para este cliente: no pasa a la venta que sigue.
+    if (cartItems.length === 1) setDescuento(SIN_DESCUENTO);
+  };
 
-  const discountAmount =
-    discount.type === 'percent'
-      ? subtotal * (discount.value / 100)
-      : discount.type === 'fixed'
-      ? discount.value
-      : 0;
+  const updateQuantity = (id: string, quantity: number) =>
+    setCart((prev) => prev.map((item) => (item.id === id ? { ...item, quantity } : item)));
 
-  const total = Math.max(0, subtotal - discountAmount);
+  const precioDe = (p: Producto) => (priceType === 'retail' ? p.priceRetail : p.priceWholesale);
+
+  const subtotal = cart.reduce((sum, item) => sum + totalLinea(item.quantity, precioDe(item)), 0);
+  const sePuedeCobrar = cart.length > 0 && !processing && cart.every((item) => cantidadValida(item.quantity, item));
+
+  const discountAmount = montoDescuento(subtotal, descuento.tipo, descuento.valor);
+  const total = subtotal - discountAmount;
   const receivedAmount = Number(cashReceived) || 0;
   const change = Math.max(0, receivedAmount - total);
   const isValidCash = receivedAmount >= total;
 
-  const handleCheckoutClick = (method: 'cash' | 'card') => {
-    if (cart.length === 0) return;
-    if (method === 'cash') {
-      setCashReceived('');
-      setIsCashModalOpen(true);
-    } else {
-      processSale('tarjeta', null);
-    }
+  const abrirEfectivo = () => {
+    setCashReceived('');
+    setModal('efectivo');
   };
 
-  const processSale = async (medioPago: MedioPago, montoRecibido: number | null) => {
+  const processSale = async (medioPago: MedioPago, montoRecibido: number | null, cliente?: Cliente) => {
     setProcessing(true);
     try {
       const items = cart.map((item) => ({
@@ -135,17 +130,17 @@ export default function POS() {
         medioPago,
         tipoPrecio: priceType === 'retail' ? 'minorista' : 'mayorista',
         totalEsperado: total,
-        descuentoTipo: discount.type,
-        descuentoValor: discount.value,
+        descuentoTipo: descuento.tipo,
+        descuentoValor: descuento.valor,
         montoRecibido: montoRecibido != null ? montoRecibido : undefined,
+        clienteId: cliente?.id,
       });
 
       setCart([]);
-      setIsCashModalOpen(false);
+      setDescuento(SIN_DESCUENTO);
+      setModal(null);
       setSuccessMessage(
-        `Venta por $${total.toLocaleString('es-CL')} completada (${
-          medioPago === 'efectivo' ? 'Efectivo' : 'Tarjeta'
-        }).`
+        `Venta por $${total.toLocaleString('es-CL')} completada (${MEDIO_LABEL[medioPago]}${cliente ? ` a ${cliente.razonSocial}` : ''}).`
       );
       setTimeout(() => setSuccessMessage(''), 3500);
     } catch (err) {
@@ -156,7 +151,9 @@ export default function POS() {
       setTimeout(() => setErrorMessage(''), 4000);
     } finally {
       // También al fallar: pudo cambiar el precio o el stock.
-      qc.invalidateQueries({ queryKey: PRODUCTOS_KEY });
+      for (const queryKey of [PRODUCTOS_KEY, VENTAS_KEY, CAJA_KEY, CLIENTES_KEY, FIADOS_KEY]) {
+        qc.invalidateQueries({ queryKey });
+      }
       setProcessing(false);
     }
   };
@@ -165,14 +162,14 @@ export default function POS() {
     <div className="h-[calc(100vh-6rem)] flex flex-col lg:flex-row gap-6 animate-in fade-in duration-500 relative">
 
       {successMessage && (
-        <div className="absolute top-4 right-4 z-50 bg-emerald-100 text-emerald-800 border border-emerald-200 px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-in slide-in-from-top-4">
+        <div className="fixed top-4 right-4 z-60 bg-emerald-100 text-emerald-800 border border-emerald-200 px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-in slide-in-from-top-4">
           <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
           <span className="font-medium">{successMessage}</span>
         </div>
       )}
 
       {errorMessage && (
-        <div className="absolute top-4 right-4 z-50 bg-rose-100 text-rose-800 border border-rose-200 px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-in slide-in-from-top-4">
+        <div className="fixed top-4 right-4 z-60 bg-rose-100 text-rose-800 border border-rose-200 px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-in slide-in-from-top-4">
           <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
           <span className="font-medium">{errorMessage}</span>
         </div>
@@ -241,9 +238,9 @@ export default function POS() {
                 >
                   <span className="font-medium text-slate-800 text-sm line-clamp-2 mb-2">{product.name}</span>
                   <span className="font-bold text-orange-600">
-                    ${(priceType === 'retail' ? product.priceRetail : product.priceWholesale).toLocaleString('es-CL')}
+                    ${precioDe(product).toLocaleString('es-CL')}
                   </span>
-                  <span className="text-xs text-slate-400 mt-1">Stock: {product.stock}</span>
+                  <span className="text-xs text-slate-400 mt-1">Stock: {formatearCantidad(product.stock, product.unidad)}</span>
                 </button>
               ))
             )}
@@ -265,7 +262,7 @@ export default function POS() {
           </div>
           {cart.length > 0 && (
             <span className="bg-orange-100 text-orange-800 text-xs font-bold px-2 py-1 rounded-full">
-              {cart.reduce((sum, item) => sum + item.quantity, 0)} items
+              {cart.length} {cart.length === 1 ? 'producto' : 'productos'}
             </span>
           )}
         </div>
@@ -279,37 +276,39 @@ export default function POS() {
           ) : (
             <div className="space-y-3">
               {cart.map((item) => {
-                const itemPrice = priceType === 'retail' ? item.priceRetail : item.priceWholesale;
+                const itemPrice = precioDe(item);
                 return (
                   <div key={item.id} className="flex gap-3 p-3 border border-slate-100 rounded-lg bg-slate-50/50">
                     <div className="flex-1 min-w-0">
                       <h4 className="font-medium text-slate-800 text-sm truncate">{item.name}</h4>
                       <div className="text-orange-600 font-semibold text-sm mt-1">
                         ${itemPrice.toLocaleString('es-CL')}
+                        {item.unidad !== 'unidad' && ` por ${UNIDADES[item.unidad].nombre.toLowerCase()}`}
                       </div>
+                      {item.quantity !== 1 && (
+                        <div className="text-slate-500 text-xs mt-0.5">
+                          Total: ${totalLinea(item.quantity, itemPrice).toLocaleString('es-CL')}
+                        </div>
+                      )}
+                      {!cantidadValida(item.quantity, item) && (
+                        <p className="text-rose-600 text-xs mt-0.5">
+                          {item.quantity > item.stock
+                            ? `Quedan ${formatearCantidad(item.stock, item.unidad)}`
+                            : item.unidad === 'unidad'
+                              ? 'Escribe una cantidad entera'
+                              : 'Escribe una cantidad, con hasta 3 decimales'}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-col items-end gap-2">
                       <button
                         onClick={() => removeFromCart(item.id)}
+                        aria-label={`Quitar ${item.name}`}
                         className="text-slate-400 hover:text-red-500 transition-colors p-1"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
-                      <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-md">
-                        <button
-                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                          className="px-2 py-1 text-slate-600 hover:bg-slate-100 font-bold"
-                        >
-                          -
-                        </button>
-                        <span className="w-6 text-center text-sm font-medium">{item.quantity}</span>
-                        <button
-                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                          className="px-2 py-1 text-slate-600 hover:bg-slate-100 font-bold"
-                        >
-                          +
-                        </button>
-                      </div>
+                      <CantidadInput item={item} onChange={(cantidad) => updateQuantity(item.id, cantidad)} />
                     </div>
                   </div>
                 );
@@ -324,9 +323,9 @@ export default function POS() {
               <span>Subtotal</span>
               <span>${subtotal.toLocaleString('es-CL')}</span>
             </div>
-            {discount.value > 0 && (
+            {discountAmount > 0 && (
               <div className="flex justify-between text-emerald-600">
-                <span>Descuento</span>
+                <span>Descuento{descuento.tipo === 'percent' && ` ${descuento.valor.toLocaleString('es-CL')}%`}</span>
                 <span>-${discountAmount.toLocaleString('es-CL')}</span>
               </div>
             )}
@@ -338,28 +337,50 @@ export default function POS() {
 
           <div className="grid grid-cols-2 gap-3 mb-4">
             <button
-              onClick={() => handleCheckoutClick('cash')}
-              disabled={cart.length === 0 || processing}
+              onClick={() => abrirEfectivo()}
+              disabled={!sePuedeCobrar}
               className="flex flex-col items-center justify-center gap-2 py-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Banknote className="w-6 h-6" />
               Efectivo (F8)
             </button>
             <button
-              onClick={() => handleCheckoutClick('card')}
-              disabled={cart.length === 0 || processing}
+              onClick={() => processSale('tarjeta', null)}
+              disabled={!sePuedeCobrar}
               className="flex flex-col items-center justify-center gap-2 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <CreditCard className="w-6 h-6" />
               Tarjeta (F9)
             </button>
+            <button
+              onClick={() => setModal('transferencia')}
+              disabled={!sePuedeCobrar}
+              className="flex items-center justify-center gap-2 py-3 bg-violet-600 hover:bg-violet-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Landmark className="w-5 h-5" />
+              Transferencia
+            </button>
+            <button
+              onClick={() => setModal('fiado')}
+              disabled={!sePuedeCobrar || total === 0}
+              className="flex items-center justify-center gap-2 py-3 bg-slate-700 hover:bg-slate-800 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Clock className="w-5 h-5" />
+              Fiado
+            </button>
           </div>
 
           <div className="flex gap-2">
-            <button className="flex-1 flex items-center justify-center gap-2 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-medium transition-colors">
-              <Percent className="w-4 h-4" />
-              Descuento
-            </button>
+            {esAdmin && (
+              <button
+                onClick={() => setModal('descuento')}
+                disabled={!sePuedeCobrar}
+                className="flex-1 flex items-center justify-center gap-2 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Percent className="w-4 h-4" />
+                Descuento
+              </button>
+            )}
             <button className="flex-1 flex items-center justify-center gap-2 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-medium transition-colors">
               <Printer className="w-4 h-4" />
               Cotización
@@ -374,7 +395,7 @@ export default function POS() {
         </div>
       </div>
 
-      <Modal isOpen={isCashModalOpen} onClose={() => setIsCashModalOpen(false)} title="Pago en Efectivo">
+      <Modal isOpen={modal === 'efectivo'} onClose={() => setModal(null)} title="Pago en Efectivo">
         <div className="space-y-6">
           <div className="text-center">
             <p className="text-sm font-medium text-slate-500 mb-1">Total a Pagar</p>
@@ -412,7 +433,7 @@ export default function POS() {
 
           <div className="flex gap-3 pt-2">
             <button
-              onClick={() => setIsCashModalOpen(false)}
+              onClick={() => setModal(null)}
               className="flex-1 py-3 px-4 bg-white border border-slate-300 text-slate-700 font-medium rounded-xl hover:bg-slate-50 transition-colors"
             >
               Cancelar
@@ -428,6 +449,36 @@ export default function POS() {
           </div>
         </div>
       </Modal>
+
+      {modal === 'transferencia' && (
+        <TransferenciaModal
+          total={total}
+          procesando={processing}
+          onClose={() => setModal(null)}
+          onConfirmar={() => processSale('transferencia', null)}
+        />
+      )}
+
+      {modal === 'descuento' && (
+        <DescuentoModal
+          subtotal={subtotal}
+          actual={descuento}
+          onClose={() => setModal(null)}
+          onAplicar={(nuevo) => {
+            setDescuento(nuevo);
+            setModal(null);
+          }}
+        />
+      )}
+
+      {modal === 'fiado' && (
+        <FiadoModal
+          total={total}
+          procesando={processing}
+          onClose={() => setModal(null)}
+          onConfirmar={(cliente) => processSale('fiado', null, cliente)}
+        />
+      )}
     </div>
   );
 }

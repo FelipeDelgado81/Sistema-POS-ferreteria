@@ -1,3 +1,4 @@
+import { formatearCantidad } from '@/lib/cantidades';
 import type { Ingreso } from '@/types';
 
 const formatCurrency = (v: number) => `$${Number(v || 0).toLocaleString('es-CL')}`;
@@ -59,7 +60,7 @@ export default function IngresosPanel({ ingresos, estado, onOpenIngreso }: Ingre
 
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium">
-                  +{ingreso.items.reduce((suma, item) => suma + item.cantidad, 0)} unidades
+                  {ingreso.items.map((item) => `+${formatearCantidad(item.cantidad, item.unidad)}`).join(' · ')}
                 </span>
                 <span className="text-slate-500">{ingreso.fecha}</span>
                 <span className="font-semibold text-slate-800">

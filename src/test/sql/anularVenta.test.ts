@@ -36,7 +36,7 @@ function vender(medio: string, cliente: string | null = null) {
 
 const anular = (id: string) => base.filas('select anular_venta($1::uuid)', [id]);
 const fiado = async () => (await base.filas('select id, estado, saldo_pendiente from fiados'))[0];
-const stock = async () => (await base.filas('select stock from productos'))[0].stock;
+const stock = async () => (await base.filas('select stock::float from productos'))[0].stock;
 
 describe('anular_venta', () => {
   it('repone el stock de una venta pagada', async () => {

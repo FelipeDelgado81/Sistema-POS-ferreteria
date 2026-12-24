@@ -14,7 +14,7 @@ const SELECT_FIADOS = `
     coalesce(
       (
         select json_agg(
-          json_build_object('id', a.id, 'monto', a.monto, 'fecha', a.fecha, 'notas', a.notas)
+          json_build_object('id', a.id, 'monto', a.monto, 'fecha', a.fecha, 'notas', a.notas, 'medioPago', a.medio_pago)
           order by a.fecha desc, a.id
         )
         from abonos_fiados a
@@ -65,13 +65,19 @@ router.post(
       throw createHttpError(400, 'El monto del abono debe ser mayor a cero');
     }
 
+    const medioPago = req.body?.medioPago ?? 'efectivo';
+    if (!['efectivo', 'tarjeta', 'transferencia'].includes(medioPago)) {
+      throw createHttpError(400, 'El abono se paga con efectivo, tarjeta o transferencia');
+    }
+
     const notas = String(req.body?.notas || '').trim() || null;
 
-    await consultar('select registrar_abono($1, $2, $3, $4)', [
+    await consultar('select registrar_abono($1, $2, $3, $4, $5)', [
       req.params.id,
       monto,
       notas,
       req.user?.name,
+      medioPago,
     ]);
 
     const fiado = await consultarUna(`${SELECT_FIADOS} where f.id = $1`, [req.params.id], 'Fiado no encontrado');

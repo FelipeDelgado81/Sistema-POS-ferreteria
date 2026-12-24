@@ -1,4 +1,4 @@
-import type { ProductoForm } from '@/types';
+import type { ProductoForm, Unidad } from '@/types';
 
 // Parser CSV sin dependencias. Detecta el delimitador (`,` o `;`, este último
 // común en Excel en español), respeta campos entre comillas y quita el BOM.
@@ -73,10 +73,11 @@ export function parseNumero(raw: string): number {
   } else if (hasDot) {
     // Punto solo: ambiguo. Si hay varios puntos, o el último grupo tiene 3
     // dígitos, es separador de miles (ej. "5.990" = 5990 en pesos chilenos);
-    // de lo contrario es decimal (ej. "5.99").
+    // de lo contrario es decimal (ej. "5.99"). Con cero adelante ("0.125")
+    // siempre es decimal.
     const puntos = (s.match(/\./g) || []).length;
     const ultimoGrupo = s.slice(s.lastIndexOf('.') + 1);
-    if (puntos > 1 || ultimoGrupo.length === 3) {
+    if (puntos > 1 || (ultimoGrupo.length === 3 && !/^-?0\./.test(s))) {
       normalized = s.replace(/\./g, '');
     }
   }
@@ -119,6 +120,9 @@ const HEADER_ALIASES: Record<string, keyof ProductoForm> = {
   preciomayorista: 'priceWholesale',
   precioventamayorista: 'priceWholesale',
   mayorista: 'priceWholesale',
+  unidad: 'unidad',
+  unidaddemedida: 'unidad',
+  medida: 'unidad',
   stock: 'stock',
   stockactual: 'stock',
   cantidad: 'stock',
@@ -128,6 +132,13 @@ const HEADER_ALIASES: Record<string, keyof ProductoForm> = {
   minimo: 'minStock',
   descripcion: 'description',
   detalle: 'description',
+};
+
+const UNIDAD_ALIASES: Record<string, Unidad> = {
+  unidad: 'unidad', unidades: 'unidad', und: 'unidad', un: 'unidad', u: 'unidad',
+  metro: 'metro', metros: 'metro', mt: 'metro', mts: 'metro', m: 'metro',
+  kilo: 'kilo', kilos: 'kilo', kg: 'kilo', kgs: 'kilo',
+  litro: 'litro', litros: 'litro', lt: 'litro', lts: 'litro', l: 'litro',
 };
 
 const NUMERIC_FIELDS: (keyof ProductoForm)[] = [
@@ -156,6 +167,7 @@ export const PLANTILLA_HEADERS = [
   'Precio Compra',
   'Precio Venta',
   'Precio Mayorista',
+  'Unidad',
   'Stock',
   'Stock Minimo',
   'Descripcion',
@@ -193,17 +205,21 @@ export function procesarCSVProductos(text: string): ResultadoCSV {
       description: '',
     };
 
+    const errores: string[] = [];
+
     colToField.forEach((field, c) => {
       if (!field) return;
       const value = (cols[c] ?? '').trim();
       if (NUMERIC_FIELDS.includes(field)) {
         (data[field] as number) = parseNumero(value);
+      } else if (field === 'unidad') {
+        data.unidad = UNIDAD_ALIASES[normHeader(value)];
+        if (value && !data.unidad) errores.push(`Unidad desconocida: ${value}`);
       } else {
         (data[field] as string) = value;
       }
     });
 
-    const errores: string[] = [];
     if (!data.code) errores.push('Falta el código');
     if (!data.name) errores.push('Falta el nombre');
     if (!data.category) errores.push('Falta la categoría');
@@ -226,6 +242,7 @@ export function generarPlantillaCSV(): string {
     '3500',
     '5990',
     '5200',
+    'unidad',
     '25',
     '5',
     'Mango de fibra de vidrio',

@@ -29,8 +29,9 @@ create table if not exists productos (
   precio_compra numeric(12, 2) not null default 0 check (precio_compra >= 0),
   precio_venta_minorista numeric(12, 2) not null default 0 check (precio_venta_minorista >= 0),
   precio_venta_mayorista numeric(12, 2) not null default 0 check (precio_venta_mayorista >= 0),
-  stock integer not null default 0 check (stock >= 0),
-  stock_minimo integer not null default 0 check (stock_minimo >= 0),
+  unidad text not null default 'unidad' check (unidad in ('unidad', 'metro', 'kilo', 'litro')),
+  stock numeric(12, 3) not null default 0 check (stock >= 0),
+  stock_minimo numeric(12, 3) not null default 0 check (stock_minimo >= 0),
   activo boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -65,7 +66,7 @@ create table if not exists ventas (
   descuento_valor numeric(12, 2) not null default 0 check (descuento_valor >= 0),
   descuento_monto numeric(12, 2) not null default 0 check (descuento_monto >= 0),
   total numeric(12, 2) not null default 0 check (total >= 0),
-  medio_pago text not null check (medio_pago in ('efectivo', 'tarjeta', 'fiado')),
+  medio_pago text not null check (medio_pago in ('efectivo', 'tarjeta', 'transferencia', 'fiado')),
   estado text not null default 'completada' check (estado in ('completada', 'anulada')),
   monto_recibido numeric(12, 2),
   vuelto numeric(12, 2),
@@ -80,7 +81,7 @@ create table if not exists detalle_ventas (
   id uuid primary key default gen_random_uuid(),
   venta_id uuid not null references ventas(id) on delete cascade,
   producto_id uuid not null references productos(id),
-  cantidad integer not null check (cantidad > 0),
+  cantidad numeric(12, 3) not null check (cantidad > 0),
   precio_unitario numeric(12, 2) not null check (precio_unitario >= 0),
   precio_compra_unitario numeric(12, 2) not null default 0 check (precio_compra_unitario >= 0),
   total numeric(12, 2) not null check (total >= 0)
@@ -100,7 +101,7 @@ create table if not exists detalle_compras (
   id uuid primary key default gen_random_uuid(),
   compra_id uuid not null references compras(id) on delete cascade,
   producto_id uuid not null references productos(id),
-  cantidad integer not null check (cantidad > 0),
+  cantidad numeric(12, 3) not null check (cantidad > 0),
   costo_unitario numeric(12, 2) not null check (costo_unitario >= 0),
   total numeric(12, 2) not null check (total >= 0)
 );
@@ -119,7 +120,8 @@ create table if not exists abonos_fiados (
   fiado_id uuid not null references fiados(id) on delete cascade,
   monto numeric(12, 2) not null check (monto > 0),
   fecha timestamptz not null default now(),
-  notas text
+  notas text,
+  medio_pago text not null default 'efectivo' check (medio_pago in ('efectivo', 'tarjeta', 'transferencia'))
 );
 
 create table if not exists caja_diaria (
@@ -128,6 +130,7 @@ create table if not exists caja_diaria (
   fondo_inicial numeric(12, 2) not null default 0 check (fondo_inicial >= 0),
   ventas_efectivo numeric(12, 2) not null default 0 check (ventas_efectivo >= 0),
   ventas_tarjeta numeric(12, 2) not null default 0 check (ventas_tarjeta >= 0),
+  ventas_transferencia numeric(12, 2) not null default 0 check (ventas_transferencia >= 0),
   ingresos numeric(12, 2) not null default 0 check (ingresos >= 0),
   retiros numeric(12, 2) not null default 0 check (retiros >= 0),
   efectivo_esperado numeric(12, 2) not null default 0,
@@ -160,8 +163,8 @@ create table if not exists devoluciones (
 create table if not exists ajustes_stock (
   id uuid primary key default gen_random_uuid(),
   producto_id uuid not null references productos(id) on delete cascade,
-  stock_anterior integer not null,
-  stock_nuevo integer not null check (stock_nuevo >= 0),
+  stock_anterior numeric(12, 3) not null,
+  stock_nuevo numeric(12, 3) not null check (stock_nuevo >= 0),
   motivo text not null,
   usuario_id uuid,
   usuario_nombre text,
@@ -275,7 +278,7 @@ declare
   v_item jsonb;
   v_producto productos%rowtype;
   v_venta_id uuid;
-  v_cantidad integer;
+  v_cantidad numeric;
   v_precio_unitario numeric;
   v_subtotal numeric := 0;
   v_descuento_monto numeric := 0;
@@ -307,7 +310,7 @@ begin
 
   for v_item in select * from jsonb_array_elements(p_items)
   loop
-    v_cantidad := (v_item->>'cantidad')::integer;
+    v_cantidad := (v_item->>'cantidad')::numeric;
 
     select * into v_producto
     from productos
@@ -323,6 +326,10 @@ begin
       raise exception 'La cantidad debe ser mayor a cero';
     end if;
 
+    if v_producto.unidad = 'unidad' and v_cantidad <> trunc(v_cantidad) then
+      raise exception '"%" se maneja en unidades enteras', v_producto.nombre;
+    end if;
+
     if v_producto.stock < v_cantidad then
       raise exception 'Stock insuficiente para %', v_producto.nombre;
     end if;
@@ -333,19 +340,24 @@ begin
       else v_producto.precio_venta_minorista
     end;
 
-    v_subtotal := v_subtotal + (v_cantidad * v_precio_unitario);
+    -- Cada línea se redondea al peso, igual que en la pantalla de venta.
+    v_subtotal := v_subtotal + round(v_cantidad * v_precio_unitario);
   end loop;
 
   if p_descuento_tipo = 'percent' then
     v_descuento_monto := round(v_subtotal * least(p_descuento_valor, 100) / 100);
   elsif p_descuento_tipo = 'fixed' then
-    v_descuento_monto := least(p_descuento_valor, v_subtotal);
+    v_descuento_monto := least(round(p_descuento_valor), v_subtotal);
   end if;
 
   v_total := greatest(v_subtotal - v_descuento_monto, 0);
 
   if p_total_esperado is not null and p_total_esperado <> v_total then
     raise exception 'Los precios cambiaron. Revisa el total antes de cobrar';
+  end if;
+
+  if p_medio_pago = 'fiado' and v_total = 0 then
+    raise exception 'No hay nada que fiar: el total es cero';
   end if;
 
   if p_medio_pago = 'efectivo' and p_monto_recibido is not null then
@@ -382,7 +394,7 @@ begin
 
   for v_item in select * from jsonb_array_elements(p_items)
   loop
-    v_cantidad := (v_item->>'cantidad')::integer;
+    v_cantidad := (v_item->>'cantidad')::numeric;
 
     select * into v_producto
     from productos
@@ -412,7 +424,7 @@ begin
       v_cantidad,
       v_precio_unitario,
       v_producto.precio_compra,
-      v_cantidad * v_precio_unitario
+      round(v_cantidad * v_precio_unitario)
     );
   end loop;
 
@@ -484,7 +496,8 @@ create or replace function registrar_abono(
   p_fiado_id uuid,
   p_monto numeric,
   p_notas text default null,
-  p_usuario text default null
+  p_usuario text default null,
+  p_medio_pago text default 'efectivo'
 )
 returns uuid as $$
 declare
@@ -515,18 +528,21 @@ begin
     raise exception 'El abono supera el saldo pendiente';
   end if;
 
-  select id into v_caja_id
-  from caja_diaria
-  where fecha = (now() at time zone 'America/Santiago')::date
-  and estado = 'abierta'
-  limit 1;
+  -- Solo el efectivo entra a la caja: contar una transferencia la descuadraría.
+  if p_medio_pago = 'efectivo' then
+    select id into v_caja_id
+    from caja_diaria
+    where fecha = (now() at time zone 'America/Santiago')::date
+    and estado = 'abierta'
+    limit 1;
 
-  if v_caja_id is null then
-    raise exception 'No hay una caja abierta hoy para registrar el abono';
+    if v_caja_id is null then
+      raise exception 'No hay una caja abierta hoy para registrar el abono';
+    end if;
   end if;
 
-  insert into abonos_fiados (fiado_id, monto, notas)
-  values (p_fiado_id, p_monto, nullif(trim(p_notas), ''))
+  insert into abonos_fiados (fiado_id, monto, notas, medio_pago)
+  values (p_fiado_id, p_monto, nullif(trim(p_notas), ''), p_medio_pago)
   returning id into v_abono_id;
 
   v_nuevo_saldo := v_fiado.saldo_pendiente - p_monto;
@@ -536,24 +552,26 @@ begin
       estado = case when v_nuevo_saldo = 0 then 'pagado' else estado end
   where id = p_fiado_id;
 
-  select razon_social into v_cliente_nombre
-  from clientes
-  where id = v_fiado.cliente_id;
+  if v_caja_id is not null then
+    select razon_social into v_cliente_nombre
+    from clientes
+    where id = v_fiado.cliente_id;
 
-  insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario)
-  values (
-    v_caja_id,
-    'ingreso',
-    p_monto,
-    'Abono fiado - ' || coalesce(v_cliente_nombre, 'Cliente'),
-    p_usuario
-  );
+    insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario)
+    values (
+      v_caja_id,
+      'ingreso',
+      p_monto,
+      'Abono fiado - ' || coalesce(v_cliente_nombre, 'Cliente'),
+      p_usuario
+    );
+  end if;
 
   return v_abono_id;
 end;
 $$ language plpgsql;
 
-alter function registrar_abono(uuid, numeric, text, text) set search_path = public;
+alter function registrar_abono(uuid, numeric, text, text, text) set search_path = public;
 
 create or replace function registrar_ingreso(
   p_proveedor_id uuid,
@@ -565,9 +583,11 @@ create or replace function registrar_ingreso(
 returns uuid as $$
 declare
   v_item jsonb;
+  v_producto productos%rowtype;
   v_producto_id uuid;
-  v_cantidad integer;
+  v_cantidad numeric;
   v_costo numeric(12, 2);
+  v_total_linea numeric;
   v_total numeric := 0;
   v_fecha timestamptz := now();
   v_compra_id uuid;
@@ -609,7 +629,7 @@ begin
   for v_item in select * from jsonb_array_elements(p_items)
   loop
     v_producto_id := (v_item->>'producto_id')::uuid;
-    v_cantidad := (v_item->>'cantidad')::integer;
+    v_cantidad := (v_item->>'cantidad')::numeric;
     v_costo := (v_item->>'costo_unitario')::numeric;
 
     if v_cantidad is null or v_cantidad <= 0 then
@@ -623,21 +643,28 @@ begin
     update productos
     set stock = stock + v_cantidad,
         precio_compra = case when v_costo > 0 then v_costo else precio_compra end
-    where id = v_producto_id;
+    where id = v_producto_id
+    returning * into v_producto;
 
     if not found then
       raise exception 'Producto no encontrado: %', v_item->>'producto_id';
     end if;
 
+    if v_producto.unidad = 'unidad' and v_cantidad <> trunc(v_cantidad) then
+      raise exception '"%" se maneja en unidades enteras', v_producto.nombre;
+    end if;
+
+    v_total_linea := round(v_cantidad * v_costo, 2);
+
     insert into detalle_compras (compra_id, producto_id, cantidad, costo_unitario, total)
-    values (v_compra_id, v_producto_id, v_cantidad, v_costo, v_cantidad * v_costo);
+    values (v_compra_id, v_producto_id, v_cantidad, v_costo, v_total_linea);
 
     if v_costo > 0 then
       insert into historial_precios_compra (producto_id, proveedor_id, precio_compra, fecha)
       values (v_producto_id, p_proveedor_id, v_costo, v_fecha);
     end if;
 
-    v_total := v_total + v_cantidad * v_costo;
+    v_total := v_total + v_total_linea;
   end loop;
 
   update compras set total = v_total where id = v_compra_id;
@@ -654,19 +681,19 @@ revoke execute on function registrar_ingreso(uuid, jsonb, date, text, text) from
 
 revoke execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) from public;
 revoke execute on function anular_venta(uuid, text, uuid, text) from public;
-revoke execute on function registrar_abono(uuid, numeric, text, text) from public;
+revoke execute on function registrar_abono(uuid, numeric, text, text, text) from public;
 
 create or replace function ajustar_stock(
   p_producto_id uuid,
-  p_stock_visto integer,
-  p_stock_contado integer,
+  p_stock_visto numeric,
+  p_stock_contado numeric,
   p_motivo text,
   p_usuario_id uuid default null,
   p_usuario_nombre text default null
 )
 returns uuid as $$
 declare
-  v_stock integer;
+  v_producto productos%rowtype;
   v_ajuste_id uuid;
 begin
   if p_stock_contado is null or p_stock_contado < 0 then
@@ -677,7 +704,7 @@ begin
     raise exception 'El motivo es obligatorio';
   end if;
 
-  select stock into v_stock
+  select * into v_producto
   from productos
   where id = p_producto_id
   for update;
@@ -686,8 +713,12 @@ begin
     raise exception 'Producto no encontrado';
   end if;
 
-  if v_stock is distinct from p_stock_visto then
-    raise exception 'El stock cambió a % mientras ajustabas. Vuelve a contar', v_stock;
+  if v_producto.stock is distinct from p_stock_visto then
+    raise exception 'El stock cambió a % mientras ajustabas. Vuelve a contar', trim_scale(v_producto.stock);
+  end if;
+
+  if v_producto.unidad = 'unidad' and p_stock_contado <> trunc(p_stock_contado) then
+    raise exception '"%" se maneja en unidades enteras', v_producto.nombre;
   end if;
 
   update productos
@@ -698,7 +729,7 @@ begin
     producto_id, stock_anterior, stock_nuevo, motivo, usuario_id, usuario_nombre
   )
   values (
-    p_producto_id, v_stock, p_stock_contado, trim(p_motivo), p_usuario_id, p_usuario_nombre
+    p_producto_id, v_producto.stock, p_stock_contado, trim(p_motivo), p_usuario_id, p_usuario_nombre
   )
   returning id into v_ajuste_id;
 
@@ -706,9 +737,9 @@ begin
 end;
 $$ language plpgsql;
 
-alter function ajustar_stock(uuid, integer, integer, text, uuid, text) set search_path = public;
+alter function ajustar_stock(uuid, numeric, numeric, text, uuid, text) set search_path = public;
 
-revoke execute on function ajustar_stock(uuid, integer, integer, text, uuid, text) from public;
+revoke execute on function ajustar_stock(uuid, numeric, numeric, text, uuid, text) from public;
 
 insert into categorias (nombre)
 values

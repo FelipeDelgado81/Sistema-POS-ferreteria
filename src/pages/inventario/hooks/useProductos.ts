@@ -17,6 +17,7 @@ const emptyForm: ProductoForm = {
   priceBuy: 0,
   priceRetail: 0,
   priceWholesale: 0,
+  unidad: 'unidad',
   stock: 0,
   minStock: 0,
 };

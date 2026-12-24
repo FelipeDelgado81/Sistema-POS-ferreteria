@@ -27,7 +27,7 @@ const NO_EXISTE = '00000000-0000-0000-0000-000000000000';
 
 const crear = async (cambios = {}) => (await llamar('post', '', { ...martillo, ...cambios })).body;
 const enBase = async (code = '1') =>
-  (await base.filas('select * from productos where codigo_barra = $1', [code]))[0];
+  (await base.filas('select *, stock::float as stock from productos where codigo_barra = $1', [code]))[0];
 
 beforeEach(async () => {
   await reiniciar();
@@ -44,6 +44,15 @@ describe('crear y leer productos', () => {
     expect((await llamar('get', `/${res.body.id}`)).body).toEqual(res.body);
   });
 
+  it('sin decir la unidad se vende por unidad entera; por metro guarda decimales', async () => {
+    expect(await crear({ stock: 7.4 })).toMatchObject({ unidad: 'unidad', stock: 7 });
+    const cable = { code: '2', unidad: 'metro', stock: 12.345, minStock: 2.5 };
+    const { id } = await crear(cable);
+    expect((await llamar('get', `/${id}`)).body).toMatchObject(cable);
+    const editado = await llamar('put', `/${id}`, { ...martillo, ...cable, unidad: 'kilo', minStock: 1.5 });
+    expect(editado.body).toMatchObject({ unidad: 'kilo', stock: 12.345, minStock: 1.5 });
+  });
+
   it('crea la categoría si no existe', async () => {
     expect((await crear({ category: 'Jardín' })).category).toBe('Jardín');
     expect((await crear({ code: '2', category: 'Jardín' })).category).toBe('Jardín');
@@ -56,7 +65,7 @@ describe('crear y leer productos', () => {
     expect(res.body.error).toBe('Ya existe un registro con ese código o nombre');
   });
 
-  it.each([{ priceRetail: 'abc' }, { stock: -1 }, { name: ' ' }, { category: '' }])(
+  it.each([{ priceRetail: 'abc' }, { stock: -1 }, { name: ' ' }, { category: '' }, { unidad: 'docena' }])(
     'rechaza datos inválidos: %o',
     async (cambio) => {
       expect((await llamar('post', '', { ...martillo, ...cambio })).status).toBe(400);
@@ -136,6 +145,12 @@ describe('importar', () => {
     expect(res.body.errores).toEqual([{ fila: 3, mensaje: expect.stringContaining('priceBuy') }]);
     expect(await enBase('1')).toMatchObject({ nombre: 'Martillo nuevo', stock: 7, proveedor_id: proveedorId });
     expect(await enBase('2')).toMatchObject({ stock: 4 });
+  });
+
+  it('un archivo sin la columna de unidad no cambia la que ya tenía el producto', async () => {
+    await crear({ unidad: 'metro' });
+    await llamar('post', '/bulk', { productos: [{ ...martillo, minStock: 2.5 }] });
+    expect((await llamar('get', '')).body).toMatchObject([{ unidad: 'metro', minStock: 2.5 }]);
   });
 
   it('si un código se repite en el archivo, gana la última fila', async () => {

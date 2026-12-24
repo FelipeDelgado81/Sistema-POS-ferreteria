@@ -46,7 +46,7 @@ describe('/api/ingresos', () => {
     const res = await post(ingreso());
     expect(res.status).toBe(201);
     expect(res.body).toEqual({ id: expect.any(String) });
-    expect(await base.filas('select stock, precio_compra::int as costo from productos')).toEqual([
+    expect(await base.filas('select stock::float, precio_compra::int as costo from productos')).toEqual([
       { stock: 15, costo: 3500 },
     ]);
 
@@ -59,7 +59,7 @@ describe('/api/ingresos', () => {
         numeroDocumento: 'F-001',
         notas: '',
         total: 17500,
-        items: [{ productoId, productoNombre: 'Martillo', cantidad: 5, costoUnitario: 3500, total: 17500 }],
+        items: [{ productoId, productoNombre: 'Martillo', unidad: 'unidad', cantidad: 5, costoUnitario: 3500, total: 17500 }],
       },
     ]);
   });
@@ -89,7 +89,7 @@ describe('/api/ingresos', () => {
     expect(res.status).toBe(400);
     expect(res.body.error).toBe(`Producto no encontrado: ${NO_EXISTE}`);
     expect(await base.contar('compras')).toBe(0);
-    expect((await base.filas('select stock from productos'))[0].stock).toBe(10);
+    expect((await base.filas('select stock::float from productos'))[0].stock).toBe(10);
   });
 
   // Se valida antes de consultar la base, por eso los ids pueden ser ficticios.
@@ -100,8 +100,8 @@ describe('/api/ingresos', () => {
     ['sin productos', { ...payload, items: [] }, 'El ingreso debe tener al menos un producto'],
     ['item sin producto', { ...payload, items: [{ ...item, productoId: '' }] }, 'Cada item debe tener productoId'],
     ['item nulo', { ...payload, items: [null] }, 'Cada item debe tener productoId'],
-    ['cantidad cero', { ...payload, items: [{ ...item, cantidad: 0 }] }, 'La cantidad debe ser un entero positivo'],
-    ['cantidad decimal', { ...payload, items: [{ ...item, cantidad: 1.5 }] }, 'La cantidad debe ser un entero positivo'],
+    ['cantidad cero', { ...payload, items: [{ ...item, cantidad: 0 }] }, 'La cantidad debe ser mayor a cero, con hasta 3 decimales'],
+    ['cantidad con 4 decimales', { ...payload, items: [{ ...item, cantidad: 1.2345 }] }, 'La cantidad debe ser mayor a cero, con hasta 3 decimales'],
     ['costo negativo', { ...payload, items: [{ ...item, costoUnitario: -1 }] }, 'El costo unitario debe ser un monto válido'],
     ['costo ausente', { ...payload, items: [{ ...item, costoUnitario: null }] }, 'El costo unitario debe ser un monto válido'],
     ['fecha inválida', { ...payload, fecha: '2026-02-31' }, 'La fecha del ingreso no es válida'],

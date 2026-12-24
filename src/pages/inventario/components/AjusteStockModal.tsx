@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Modal from '@/components/shared/Modal';
 import { useAjustarStock } from '@/hooks/queries/useProductosQuery';
+import { formatearCantidad, pasoCantidad } from '@/lib/cantidades';
 import { extractError } from '@/lib/errores';
 import type { Producto } from '@/types';
 
@@ -30,7 +31,7 @@ export default function AjusteStockModal({ producto, onClose }: AjusteStockModal
     <Modal isOpen onClose={onClose} title="Ajustar stock">
       <form onSubmit={handleSubmit} className="space-y-4">
         <p className="text-sm text-slate-600">
-          <span className="font-medium text-slate-900">{producto.name}</span> · stock en el sistema: {stockVisto}
+          <span className="font-medium text-slate-900">{producto.name}</span> · stock en el sistema: {formatearCantidad(stockVisto, producto.unidad)}
         </p>
         <div>
           <label htmlFor="ajuste-contado" className="block text-sm font-medium text-slate-700 mb-1">
@@ -41,7 +42,7 @@ export default function AjusteStockModal({ producto, onClose }: AjusteStockModal
             required
             type="number"
             min="0"
-            step="1"
+            step={pasoCantidad(producto.unidad)}
             value={contado}
             onChange={(e) => setContado(e.target.value)}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none"

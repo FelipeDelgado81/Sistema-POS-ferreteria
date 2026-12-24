@@ -49,7 +49,7 @@ const ingreso: Ingreso = {
   notas: '',
   total: 5000,
   items: [
-    { productoId: '1', productoNombre: 'Taladro', cantidad: 5, costoUnitario: 1000, total: 5000 },
+    { productoId: '1', productoNombre: 'Taladro', unidad: 'unidad', cantidad: 5, costoUnitario: 1000, total: 5000 },
   ],
 };
 

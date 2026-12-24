@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import Modal from '@/components/shared/Modal';
+import { formatearCantidad, pasoCantidad } from '@/lib/cantidades';
 import type { Producto, Proveedor, IngresoForm } from '@/types';
 
 const formatCurrency = (v: number) => `$${Number(v || 0).toLocaleString('es-CL')}`;
@@ -37,6 +38,8 @@ export default function IngresoModal({
   guardando,
   error,
 }: IngresoModalProps) {
+  const unidad = selectedIngresoProduct?.unidad ?? 'unidad';
+
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Ingreso de Mercadería">
       <form onSubmit={handleSaveIngreso} className="space-y-4">
@@ -87,7 +90,8 @@ export default function IngresoModal({
             <input
               required
               type="number"
-              min="1"
+              min={pasoCantidad(unidad)}
+              step={pasoCantidad(unidad)}
               value={ingresoFormData.quantity}
               onChange={(e) =>
                 setIngresoFormData({ ...ingresoFormData, quantity: Number(e.target.value) })
@@ -161,11 +165,11 @@ export default function IngresoModal({
         <div className="rounded-lg border border-slate-200 bg-slate-50 divide-y divide-slate-200 text-sm">
           <div className="flex justify-between px-4 py-2.5">
             <span className="text-slate-500">Stock actual</span>
-            <span className="font-medium text-slate-800">{selectedIngresoProduct?.stock ?? 0}</span>
+            <span className="font-medium text-slate-800">{formatearCantidad(selectedIngresoProduct?.stock ?? 0, unidad)}</span>
           </div>
           <div className="flex justify-between px-4 py-2.5">
             <span className="text-slate-500">Stock proyectado</span>
-            <span className="font-semibold text-emerald-700">{projectedStock}</span>
+            <span className="font-semibold text-emerald-700">{formatearCantidad(projectedStock, unidad)}</span>
           </div>
           <div className="flex justify-between px-4 py-2.5">
             <span className="text-slate-500">Total compra</span>
