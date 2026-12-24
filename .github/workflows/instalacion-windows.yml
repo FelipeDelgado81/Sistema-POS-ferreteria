@@ -33,6 +33,16 @@ jobs:
         run: |
           Set-Service postgresql-x64-17 -StartupType Automatic
           Start-Service postgresql-x64-17
+      - name: Otra cuenta de Windows dejo archivos antes de instalar
+        run: |
+          # Queda duena de la carpeta de respaldos y de un archivo del sistema, con permiso para todo.
+          net user otra 'Clave-de-prueba-9' /add | Out-Null
+          New-Item -ItemType Directory C:\ferreteria-respaldos | Out-Null
+          foreach ($ruta in 'C:\ferreteria-respaldos', 'C:\ferreteria-pos\server\index.ts') {
+            icacls $ruta /grant 'otra:F' | Out-Null
+            icacls $ruta /setowner otra | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "No se pudo preparar $ruta" }
+          }
       - name: Instalar
         run: powershell -ExecutionPolicy Bypass -File instalacion\instalar.ps1 -SinAdministrador
       - name: Crear un usuario y entrar
@@ -45,6 +55,28 @@ jobs:
           if ($categorias.Count -lt 1) { throw 'No llegaron las categorías' }
           $web = Invoke-WebRequest http://127.0.0.1:3001/ventas -UseBasicParsing
           if ($web.Content -notmatch 'id="root"') { throw 'No se abrió la web' }
+      - name: Las demas cuentas de Windows no leen ni cambian el sistema
+        run: |
+          $permitidas = 'S-1-5-18', 'S-1-5-19', 'S-1-5-32-544'
+          foreach ($ruta in 'C:\ferreteria-pos', 'C:\ferreteria-pos\server\index.ts', 'C:\ferreteria-pos\.git', 'C:\ferreteria-pos\node_modules', 'C:\ferreteria-pos\.env.local', 'C:\ferreteria-pos\logs', 'C:\ferreteria-respaldos') {
+            $acl = Get-Acl $ruta
+            $cuentas = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique
+            if (Compare-Object $cuentas $permitidas) { throw "Pueden entrar a ${ruta}: $cuentas" }
+            $dueno = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+            if ($dueno -like '*-10??') { throw "El dueno de $ruta es $dueno" }
+          }
+          # La cuenta del servicio lee el sistema, pero no lo puede cambiar.
+          $servicio = (Get-Acl C:\ferreteria-pos).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-19' }
+          if ($servicio.FileSystemRights -band [Security.AccessControl.FileSystemRights]::WriteData) { throw 'El servicio puede cambiar el sistema' }
+          # Actualizar usa git, que rechaza una carpeta de otro dueno.
+          git status --short
+          if ($LASTEXITCODE -ne 0) { throw 'git no acepta la carpeta' }
+
+          npx tsx -e "import('./server/lib/carpetaPrivada.ts').then((m) => m.crearCarpetaPrivada('C:\\boletas-de-prueba'))"
+          if ($LASTEXITCODE -ne 0) { throw 'No se creo la carpeta de boletas' }
+          $cuentas = (Get-Acl C:\boletas-de-prueba).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique
+          $yo = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          if (Compare-Object $cuentas @('S-1-5-18', 'S-1-5-32-544', $yo)) { throw "Pueden leer las boletas: $cuentas" }
       - name: Solo se puede entrar desde el mismo computador
         run: |
           $abierto = Get-NetTCPConnection -LocalPort 3001 -State Listen
@@ -151,7 +183,7 @@ jobs:
           if ($entro) { throw 'No se volvio al momento del respaldo' }
           Respaldar
       - name: Respaldo y restauración con PostgreSQL 17
-        run: npx vitest run src/test/api/respaldoReal.test.ts
+        run: npx vitest run src/test/api/respaldoReal.test.ts src/test/api/cierreReal.test.ts
         env:
           PRUEBA_PG: postgres://postgres:root@127.0.0.1:5432/postgres
       - name: Registro del sistema
