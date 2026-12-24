@@ -133,11 +133,7 @@ export async function respaldar({ url, carpeta = CARPETA, copia, ahora = new Dat
     }
   }
   writeFileSync(path.join(carpeta, ESTADO), JSON.stringify(estado));
-
-  if (estado.copia?.error) {
-    throw new Error(`El respaldo se hizo, pero no la segunda copia en ${copia}: ${estado.copia.error}`);
-  }
-  return archivo;
+  return { archivo, errorCopia: estado.copia?.error ?? null };
 }
 
 // Dos días: un domingo cerrado no debe dar una falsa alarma el lunes.

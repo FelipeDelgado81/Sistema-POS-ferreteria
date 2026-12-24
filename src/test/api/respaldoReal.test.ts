@@ -59,7 +59,7 @@ describe.skipIf(!PRUEBA_PG)('respaldo y restauración con PostgreSQL real', () =
   });
 
   it('vuelve al momento del respaldo y guarda antes lo que había', async () => {
-    const archivo = await respaldar({ url, carpeta });
+    const { archivo } = await respaldar({ url, carpeta });
     await consultar("update proveedores set razon_social = 'cambiado'; create table nueva (id int)");
 
     const { previo } = await restaurar({ url, archivo, carpeta });
@@ -72,7 +72,7 @@ describe.skipIf(!PRUEBA_PG)('respaldo y restauración con PostgreSQL real', () =
   });
 
   it('sirve en una base recién instalada, y después se puede volver a respaldar', async () => {
-    const archivo = await respaldar({ url, carpeta });
+    const { archivo } = await respaldar({ url, carpeta });
     await admin.query(`drop database ${NOMBRE}`);
     await admin.query(`create database ${NOMBRE} owner ${NOMBRE}`);
     await restaurar({ url, archivo, carpeta });
@@ -81,14 +81,14 @@ describe.skipIf(!PRUEBA_PG)('respaldo y restauración con PostgreSQL real', () =
   });
 
   it('aplica las migraciones que le falten a un respaldo antiguo', async () => {
-    const archivo = await respaldar({ url, carpeta });
+    const { archivo } = await respaldar({ url, carpeta });
     const migraciones = mkdtempSync(path.join(tmpdir(), 'migraciones-'));
     writeFileSync(path.join(migraciones, '9001_a.sql'), 'create table agregada (id int);');
     expect((await restaurar({ url, archivo, carpeta, migraciones })).migraciones).toEqual(['9001_a.sql']);
   });
 
   it('con un archivo cortado no cambia nada', async () => {
-    const archivo = await respaldar({ url, carpeta });
+    const { archivo } = await respaldar({ url, carpeta });
     const cortado = path.join(carpeta, 'cortado.dump');
     const contenido = readFileSync(archivo);
     writeFileSync(cortado, contenido.subarray(0, contenido.length - 2000));
@@ -104,7 +104,7 @@ describe.skipIf(!PRUEBA_PG)('respaldo y restauración con PostgreSQL real', () =
     await dueno.connect();
     await dueno.query("create function prohibida(int) returns int language internal as 'int4um'");
     await dueno.end();
-    const archivo = await respaldar({ url, carpeta });
+    const { archivo } = await respaldar({ url, carpeta });
     await expect(restaurar({ url, archivo, carpeta })).rejects.toThrow('psql');
     expect(await proveedores()).toEqual(['Ñandú y Cía.']);
     expect(readdirSync(carpeta).filter((a) => a.endsWith('.sql'))).toEqual([]);

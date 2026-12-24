@@ -84,7 +84,7 @@ it('sin el pendrive igual respalda, y anota que falta la copia', async () => {
   await correr({ copia });
   const despues = new Date('2026-12-25T15:00:00Z');
   const sinPendrive = path.join(raiz, 'no-conectado', 'respaldos');
-  await expect(correr({ copia: sinPendrive, ahora: despues })).rejects.toThrow('segunda copia');
+  expect((await correr({ copia: sinPendrive, ahora: despues })).errorCopia).toBeTruthy();
   const estado = leerEstado(carpeta)!;
   expect(estado.ultimo).toBe(despues.toISOString());
   expect(estado.copia?.ultima).toBe(ahora.toISOString());
