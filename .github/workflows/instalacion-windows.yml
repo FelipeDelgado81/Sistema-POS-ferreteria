@@ -36,7 +36,9 @@ jobs:
       - name: Otra cuenta de Windows dejo archivos antes de instalar
         run: |
           # Queda duena de la carpeta de respaldos y de un archivo del sistema, con permiso para todo.
-          net user otra 'Clave-de-prueba-9' /add | Out-Null
+          # Hasta 14 letras: con mas, Windows pide confirmar.
+          net user otra 'Clave-Prueba9' /add | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'No se creo la otra cuenta' }
           New-Item -ItemType Directory C:\ferreteria-respaldos | Out-Null
           foreach ($ruta in 'C:\ferreteria-respaldos', 'C:\ferreteria-pos\server\index.ts') {
             icacls $ruta /grant 'otra:F' | Out-Null
