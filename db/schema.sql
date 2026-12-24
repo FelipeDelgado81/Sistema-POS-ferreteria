@@ -119,7 +119,8 @@ create table if not exists abonos_fiados (
   fiado_id uuid not null references fiados(id) on delete cascade,
   monto numeric(12, 2) not null check (monto > 0),
   fecha timestamptz not null default now(),
-  notas text
+  notas text,
+  medio_pago text not null default 'efectivo' check (medio_pago in ('efectivo', 'tarjeta', 'transferencia'))
 );
 
 create table if not exists caja_diaria (
@@ -485,7 +486,8 @@ create or replace function registrar_abono(
   p_fiado_id uuid,
   p_monto numeric,
   p_notas text default null,
-  p_usuario text default null
+  p_usuario text default null,
+  p_medio_pago text default 'efectivo'
 )
 returns uuid as $$
 declare
@@ -516,18 +518,21 @@ begin
     raise exception 'El abono supera el saldo pendiente';
   end if;
 
-  select id into v_caja_id
-  from caja_diaria
-  where fecha = (now() at time zone 'America/Santiago')::date
-  and estado = 'abierta'
-  limit 1;
+  -- Solo el efectivo entra a la caja: contar una transferencia la descuadraría.
+  if p_medio_pago = 'efectivo' then
+    select id into v_caja_id
+    from caja_diaria
+    where fecha = (now() at time zone 'America/Santiago')::date
+    and estado = 'abierta'
+    limit 1;
 
-  if v_caja_id is null then
-    raise exception 'No hay una caja abierta hoy para registrar el abono';
+    if v_caja_id is null then
+      raise exception 'No hay una caja abierta hoy para registrar el abono';
+    end if;
   end if;
 
-  insert into abonos_fiados (fiado_id, monto, notas)
-  values (p_fiado_id, p_monto, nullif(trim(p_notas), ''))
+  insert into abonos_fiados (fiado_id, monto, notas, medio_pago)
+  values (p_fiado_id, p_monto, nullif(trim(p_notas), ''), p_medio_pago)
   returning id into v_abono_id;
 
   v_nuevo_saldo := v_fiado.saldo_pendiente - p_monto;
@@ -537,24 +542,26 @@ begin
       estado = case when v_nuevo_saldo = 0 then 'pagado' else estado end
   where id = p_fiado_id;
 
-  select razon_social into v_cliente_nombre
-  from clientes
-  where id = v_fiado.cliente_id;
+  if v_caja_id is not null then
+    select razon_social into v_cliente_nombre
+    from clientes
+    where id = v_fiado.cliente_id;
 
-  insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario)
-  values (
-    v_caja_id,
-    'ingreso',
-    p_monto,
-    'Abono fiado - ' || coalesce(v_cliente_nombre, 'Cliente'),
-    p_usuario
-  );
+    insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario)
+    values (
+      v_caja_id,
+      'ingreso',
+      p_monto,
+      'Abono fiado - ' || coalesce(v_cliente_nombre, 'Cliente'),
+      p_usuario
+    );
+  end if;
 
   return v_abono_id;
 end;
 $$ language plpgsql;
 
-alter function registrar_abono(uuid, numeric, text, text) set search_path = public;
+alter function registrar_abono(uuid, numeric, text, text, text) set search_path = public;
 
 create or replace function registrar_ingreso(
   p_proveedor_id uuid,
@@ -655,7 +662,7 @@ revoke execute on function registrar_ingreso(uuid, jsonb, date, text, text) from
 
 revoke execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) from public;
 revoke execute on function anular_venta(uuid, text, uuid, text) from public;
-revoke execute on function registrar_abono(uuid, numeric, text, text) from public;
+revoke execute on function registrar_abono(uuid, numeric, text, text, text) from public;
 
 create or replace function ajustar_stock(
   p_producto_id uuid,

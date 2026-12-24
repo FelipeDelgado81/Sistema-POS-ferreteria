@@ -40,6 +40,7 @@ export interface AbonoFiado {
   monto: number;
   fecha: string;
   notas: string | null;
+  medioPago: MedioAbono;
 }
 
 export interface Fiado {
@@ -55,6 +56,7 @@ export interface Fiado {
 
 export interface AbonoForm {
   monto: number;
+  medioPago: MedioAbono;
   notas?: string;
 }
 
@@ -69,6 +71,8 @@ export interface Proveedor {
 }
 
 export type MedioPago = 'efectivo' | 'tarjeta' | 'transferencia' | 'fiado';
+// Una deuda no se paga con otra deuda.
+export type MedioAbono = Exclude<MedioPago, 'fiado'>;
 export type DescuentoTipo = 'none' | 'percent' | 'fixed';
 
 export type TipoPrecio = 'minorista' | 'mayorista';

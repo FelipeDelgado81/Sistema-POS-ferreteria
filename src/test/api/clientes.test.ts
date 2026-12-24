@@ -128,6 +128,22 @@ describe('/api/fiados', () => {
     expect(caja.lineas.at(-1)).toMatchObject({ descripcion: 'Abono fiado - Eva', usuario: 'Ana' });
   });
 
+  it('un abono con transferencia baja la deuda sin sumar efectivo a la caja', async () => {
+    await base.db.exec('insert into caja_diaria default values');
+    const fiadoId = await fiar((await crear()).id, 1000);
+    const res = await llamar('post', `/fiados/${fiadoId}/abonos`, { monto: 400, medioPago: 'transferencia' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ saldoPendiente: 600, abonos: [{ monto: 400, medioPago: 'transferencia' }] });
+    expect((await llamar('get', '/caja/actual')).body).toMatchObject({ ingresos: 0, efectivoEsperado: 0 });
+  });
+
+  it('una deuda no se abona con otro fiado', async () => {
+    const fiadoId = await fiar((await crear()).id, 1000);
+    const res = await llamar('post', `/fiados/${fiadoId}/abonos`, { monto: 400, medioPago: 'fiado' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('El abono se paga con efectivo, tarjeta o transferencia');
+  });
+
   it.each([
     [0, 'El monto del abono debe ser mayor a cero'],
     [1001, 'El abono supera el saldo pendiente'],
