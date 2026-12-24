@@ -70,8 +70,42 @@ jobs:
           # GitHub no lee bien las tildes de estos pasos: 0xED es la í.
           $acceso = "$([Environment]::GetFolderPath('CommonDesktopDirectory'))\Ferreter$([char]0xED)a.url"
           if (-not (Test-Path $acceso)) { throw 'Falta el acceso directo' }
+      - name: El respaldo se hace solo y se puede restaurar
+        run: |
+          $carpeta = 'C:\ferreteria-respaldos'
+          $tarea = 'Ferreteria POS - Respaldo'
+          function Respaldar {
+            Start-ScheduledTask $tarea
+            do { Start-Sleep -Seconds 1 } while ((Get-ScheduledTask $tarea).State -eq 'Running')
+            $codigo = (Get-ScheduledTaskInfo $tarea).LastTaskResult
+            if ($codigo -ne 0) { throw "El respaldo fallo con codigo $codigo" }
+          }
+          New-Item -ItemType Directory C:\pendrive | Out-Null
+          Add-Content .env.local 'RESPALDO_COPIA=C:\pendrive\respaldos' -Encoding ascii
+          while ((Get-ScheduledTask $tarea).State -eq 'Running') { Start-Sleep -Seconds 1 }
+          Respaldar
+          $archivo = Get-ChildItem C:\pendrive\respaldos\ferreteria-*.dump
+          if (@($archivo).Count -ne 1) { throw 'Falta la segunda copia' }
+          $cuentas = (Get-Acl $carpeta).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
+          if (Compare-Object $cuentas @('S-1-5-18', 'S-1-5-19', 'S-1-5-32-544')) { throw "Pueden leer los respaldos: $cuentas" }
+
+          npx tsx --env-file=.env.local -e "import('./server/lib/usuarios.ts').then((m) => m.guardarAdmin('posterior', 'Posterior', 'clave-de-prueba-2')).then(() => process.exit(0))"
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el usuario' }
+          powershell -ExecutionPolicy Bypass -File instalacion\restaurar.ps1 $archivo.FullName -SinConfirmar
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo restaurar' }
+          $datos = @{ usuario = 'prueba'; password = 'clave-de-prueba-1' } | ConvertTo-Json
+          Invoke-RestMethod http://127.0.0.1:3001/api/sesion -Method Post -ContentType application/json -Body $datos
+          $datos = @{ usuario = 'posterior'; password = 'clave-de-prueba-2' } | ConvertTo-Json
+          try { Invoke-RestMethod http://127.0.0.1:3001/api/sesion -Method Post -ContentType application/json -Body $datos; $entro = $true } catch { $entro = $false }
+          if ($entro) { throw 'No se volvio al momento del respaldo' }
+          Respaldar
+      - name: Respaldo y restauración con PostgreSQL 17
+        run: npx vitest run src/test/api/respaldoReal.test.ts
+        env:
+          PRUEBA_PG: postgres://postgres:root@127.0.0.1:5432/postgres
       - name: Registro del sistema
         if: always()
         run: |
           Get-Content logs\servidor.log -ErrorAction SilentlyContinue
+          Get-Content logs\respaldo.log -ErrorAction SilentlyContinue
           Get-ScheduledTaskInfo 'Ferreteria POS' -ErrorAction SilentlyContinue
