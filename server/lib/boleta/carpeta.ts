@@ -2,6 +2,7 @@ import { closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, 
 import path from 'node:path';
 import { loadCertificateFromPkcs12, parseCaf, type Caf, type Certificate } from 'dte-sdk';
 import type { ConfigBoleta } from './documento';
+import { validarDireccion } from './sii';
 
 // Lo que hace falta para emitir vive en una carpeta aparte y nunca en la base, porque la base
 // se copia a un pendrive sin cifrar:
@@ -31,6 +32,7 @@ function leerConfig(carpeta: string): ConfigBoleta {
     if (!config.emisor?.[campo]) throw falta(`emisor.${campo}`);
   }
   if (!config.resolucion?.fecha || !Number.isInteger(config.resolucion.numero)) throw falta('resolucion');
+  if (config.sii) validarDireccion(config.sii);
   return config;
 }
 

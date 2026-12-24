@@ -1,10 +1,12 @@
 // @vitest-environment node
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { base } from './pgFalso';
 import { avisosBoleta } from '../../../server/lib/boleta/avisos';
 import { emitirDeNuevo, procesarBoletas, type Sii } from '../../../server/lib/boleta/cola';
+import { crearConector } from '../../../server/lib/boleta/programar';
+import { crearSiiFalso } from './siiFalso';
 import { carpetaPrueba, CLAVE, foliosPrueba } from './boletaPrueba';
 
 vi.mock('pg', () => import('./pgFalso'));
@@ -175,6 +177,7 @@ describe('lo que no se puede usar', () => {
     ['folios que no son de boleta', { folios: [foliosPrueba(1, 9, { tipo: 33 })] }, 'no son de boleta'],
     ['folios reales, porque esto todavía es un ensayo', { folios: [foliosPrueba(1, 9, { llave: 300 })] }, 'folios reales'],
     ['configuración sin fecha de inicio', { config: { desde: 'pronto' } }, '«desde»'],
+    ['la dirección del SII real', { config: { sii: 'https://api.sii.cl' } }, 'SII simulado'],
     ['configuración sin valor de la UF', { config: { valorUf: undefined } }, '«valorUf»'],
   ])('%s', async (_caso, opciones, mensaje) => {
     carpeta = carpetaPrueba(opciones);
@@ -390,6 +393,54 @@ describe('emitir de nuevo una rechazada', () => {
     await base.filas("update ventas set estado = 'anulada' where id = $1", [venta]);
     const estado = await avisosBoleta({ carpeta, clave: CLAVE, ahora: AHORA });
     expect(estado).toMatchObject({ rechazadas: [], notas: [] });
+  });
+});
+
+describe('de punta a punta, con un SII simulado', () => {
+  let falso: Awaited<ReturnType<typeof crearSiiFalso>>;
+  let conectar: ReturnType<typeof crearConector>;
+  const vuelta = (minuto: number) => procesarBoletas({ carpeta, clave: CLAVE, conectar, ahora: enMinutos(minuto) });
+
+  beforeEach(async () => {
+    falso = await crearSiiFalso();
+    conectar = crearConector();
+    carpeta = carpetaPrueba({ config: { sii: falso.direccion } });
+  });
+  afterEach(() => falso.cerrar());
+
+  it('vende, emite, envía y queda aceptada', async () => {
+    await vender();
+    await vender('transferencia');
+    await vuelta(0);
+    await vuelta(1);
+    expect((await boletas()).map((b) => [b.folio, b.estado])).toEqual([[1, 'aceptada'], [2, 'aceptada']]);
+    expect(falso.tokens()).toBe(1);
+  });
+
+  it('si se corta justo al recibirla, no la manda dos veces', async () => {
+    falso.fallar('cortar al recibir');
+    await vender();
+    await vuelta(0);
+    expect(await boletas()).toMatchObject([{ estado: 'pendiente' }]);
+    falso.fallar(null);
+    await vuelta(2);
+    expect(await boletas()).toMatchObject([{ folio: 1, estado: 'aceptada' }]);
+    expect(falso.recibidos).toHaveLength(1);
+  });
+
+  it('una rechazada se emite de nuevo con otro número y la aceptan', async () => {
+    falso.fallar('rechazar');
+    await vender();
+    await vuelta(0);
+    await vuelta(1);
+    const [{ id, motivo }] = await rechazadas();
+    expect(motivo).toBe('Firma del documento inválida');
+    falso.fallar(null);
+    await emitirDeNuevo(id);
+    await vuelta(2);
+    await vuelta(3);
+    expect((await boletas()).map((b) => [b.folio, b.estado])).toEqual([[1, 'reemplazada'], [2, 'aceptada']]);
+    expect([...falso.boletas.keys()]).toEqual(['11111111-1-39-2']);
   });
 });
 
