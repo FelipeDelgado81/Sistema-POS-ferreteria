@@ -8,11 +8,11 @@ import type { Cliente } from '@/types';
 
 const MAX_VISIBLES = 30;
 const clp = (n: number) => `$${n.toLocaleString('es-CL')}`;
-const CAMPO = 'w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none';
+const CAMPO = 'w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-orange-500 outline-none';
 const SECUNDARIO =
   'flex-1 py-3 px-4 bg-white border border-slate-300 text-slate-700 font-medium rounded-xl hover:bg-slate-50 transition-colors';
 const PRINCIPAL =
-  'flex-1 py-3 px-4 bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-medium rounded-xl transition-colors flex justify-center items-center gap-2';
+  'flex-1 py-3 px-4 bg-slate-700 hover:bg-slate-800 disabled:bg-slate-300 disabled:text-slate-500 text-white font-medium rounded-xl transition-colors flex justify-center items-center gap-2';
 
 interface FiadoModalProps {
   total: number;
@@ -129,7 +129,7 @@ function ElegirCliente({ busqueda, setBusqueda, onElegir, onCrear }: ElegirClien
 
       <button
         onClick={onCrear}
-        className="w-full flex items-center justify-center gap-2 py-2.5 border border-amber-300 text-amber-800 font-medium rounded-lg hover:bg-amber-50 transition-colors"
+        className="w-full flex items-center justify-center gap-2 py-2.5 border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition-colors"
       >
         <UserPlus className="w-4 h-4" />
         Crear cliente nuevo

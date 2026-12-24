@@ -363,7 +363,7 @@ export default function POS() {
             <button
               onClick={() => setModal('fiado')}
               disabled={!sePuedeCobrar || total === 0}
-              className="flex items-center justify-center gap-2 py-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex items-center justify-center gap-2 py-3 bg-slate-700 hover:bg-slate-800 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Clock className="w-5 h-5" />
               Fiado

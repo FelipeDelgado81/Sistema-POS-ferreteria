@@ -11,7 +11,7 @@ Modulos disponibles:
 - Login propio: usuarios y contraseñas en la base local, con rol de administrador o vendedor.
 - Dashboard con metricas y graficos simulados.
 - Inventario con CRUD local, filtros, alertas de stock e ingreso de mercaderia.
-- POS con carrito, busqueda, precio minorista/mayorista, pago efectivo/tarjeta simulado y calculo de vuelto.
+- POS con carrito, búsqueda, precio minorista o mayorista, cantidades con decimales, descuentos y pago en efectivo, tarjeta, transferencia o fiado.
 - Clientes y fiados con vista de consulta simulada.
 - Proveedores con vista de consulta simulada.
 - Caja con cierre y cuadre simulado.
