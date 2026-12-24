@@ -38,3 +38,10 @@ export async function consultar<T = Record<string, any>>(sql: string, params: un
     throw traducirError(err);
   }
 }
+
+// Para consultas por id: devuelve la fila o responde 404 con `noEncontrado`.
+export async function consultarUna(sql: string, params: unknown[], noEncontrado: string) {
+  const [fila] = await consultar(sql, params);
+  if (!fila) throw createHttpError(404, noEncontrado);
+  return fila;
+}

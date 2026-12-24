@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
-import { consultar } from '../lib/db';
+import { consultar, consultarUna } from '../lib/db';
 import { asyncHandler, createHttpError } from '../lib/http';
 import {
   mapProductoFromDb,
@@ -22,10 +22,7 @@ const COLUMNAS = `codigo_barra, nombre, descripcion, categoria_id, proveedor_id,
 // Convierte un arreglo JSON ($1) en filas con los tipos de la tabla.
 const FILAS = `select ${COLUMNAS} from jsonb_populate_recordset(null::productos, $1::jsonb)`;
 
-function unProducto(filas: Record<string, any>[]) {
-  if (filas.length === 0) throw createHttpError(404, 'Producto no encontrado');
-  return mapProductoFromDb(filas[0]);
-}
+const NO_ENCONTRADO = 'Producto no encontrado';
 
 router.post(
   '/bulk',
@@ -99,20 +96,21 @@ router.post(
     validateProductoPayload(req.body);
     const producto = productoToDb(req.body, await resolverCategorias([req.body]));
 
-    const filas = await consultar(
+    const [fila] = await consultar(
       `with nuevo as (insert into productos (${COLUMNAS}) ${FILAS} returning *)
        ${selectProductos('nuevo')}`,
       [JSON.stringify([producto])],
     );
 
-    res.status(201).json(unProducto(filas));
+    res.status(201).json(mapProductoFromDb(fila));
   }),
 );
 
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    res.status(200).json(unProducto(await consultar(`${selectProductos()} where p.id = $1`, [req.params.id])));
+    const fila = await consultarUna(`${selectProductos()} where p.id = $1`, [req.params.id], NO_ENCONTRADO);
+    res.status(200).json(mapProductoFromDb(fila));
   }),
 );
 
@@ -124,7 +122,7 @@ router.put(
     const p = productoToDb(req.body, await resolverCategorias([req.body]));
 
     // El stock no se edita aquí: pisaría las ventas hechas con el formulario abierto.
-    const filas = await consultar(
+    const fila = await consultarUna(
       `with editado as (
          update productos set
            codigo_barra = $2, nombre = $3, descripcion = $4, categoria_id = $5, proveedor_id = $6,
@@ -138,9 +136,10 @@ router.put(
         req.params.id, p.codigo_barra, p.nombre, p.descripcion, p.categoria_id, p.proveedor_id,
         p.precio_compra, p.precio_venta_minorista, p.precio_venta_mayorista, p.stock_minimo, p.activo,
       ],
+      NO_ENCONTRADO,
     );
 
-    res.status(200).json(unProducto(filas));
+    res.status(200).json(mapProductoFromDb(fila));
   }),
 );
 
@@ -148,7 +147,7 @@ router.delete(
   '/:id',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    unProducto(await consultar('delete from productos where id = $1 returning *', [req.params.id]));
+    await consultarUna('delete from productos where id = $1 returning id', [req.params.id], NO_ENCONTRADO);
     res.status(200).json({ success: true });
   }),
 );

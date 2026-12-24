@@ -1,14 +1,15 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
+import { consultar, consultarUna } from '../lib/db';
 import { asyncHandler, createHttpError } from '../lib/http';
-import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
 const router = Router();
 
 type Row = Record<string, any>;
 type Payload = Record<string, any>;
 
-const PROVEEDORES_SELECT = 'id, rut, razon_social, contacto, telefono, email, created_at';
+const COLUMNAS = 'id, rut, razon_social, contacto, telefono, email, created_at';
+const NO_ENCONTRADO = 'Proveedor no encontrado';
 
 function mapProveedorFromDb(row: Row) {
   return {
@@ -28,14 +29,12 @@ function validateProveedorPayload(payload: Payload): void {
   }
 }
 
-function mapProveedorToDb(payload: Payload) {
-  return {
-    razon_social: String(payload.razonSocial).trim(),
-    rut: String(payload.rut || '').trim() || null,
-    contacto: String(payload.contacto || '').trim() || null,
-    telefono: String(payload.telefono || '').trim() || null,
-    email: String(payload.email || '').trim() || null,
-  };
+// Valores en el orden que usan el insert y el update.
+function valoresProveedor(payload: Payload) {
+  return [
+    String(payload.razonSocial).trim(),
+    ...['rut', 'contacto', 'telefono', 'email'].map((campo) => String(payload[campo] || '').trim() || null),
+  ];
 }
 
 router.use(requireAuth);
@@ -43,10 +42,7 @@ router.use(requireAuth);
 router.get(
   '/',
   asyncHandler(async (_req, res) => {
-    const proveedores = unwrapSupabaseResult(
-      await getSupabaseAdmin().from('proveedores').select(PROVEEDORES_SELECT).order('razon_social'),
-    ) as Row[];
-
+    const proveedores = await consultar(`select ${COLUMNAS} from proveedores order by razon_social, id`);
     res.status(200).json(proveedores.map(mapProveedorFromDb));
   }),
 );
@@ -57,13 +53,12 @@ router.post(
   asyncHandler(async (req, res) => {
     validateProveedorPayload(req.body);
 
-    const proveedor = unwrapSupabaseResult(
-      await getSupabaseAdmin()
-        .from('proveedores')
-        .insert(mapProveedorToDb(req.body))
-        .select(PROVEEDORES_SELECT)
-        .single(),
-    ) as Row;
+    const [proveedor] = await consultar(
+      `insert into proveedores (razon_social, rut, contacto, telefono, email)
+       values ($1, $2, $3, $4, $5)
+       returning ${COLUMNAS}`,
+      valoresProveedor(req.body),
+    );
 
     res.status(201).json(mapProveedorFromDb(proveedor));
   }),
@@ -72,13 +67,11 @@ router.post(
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const proveedor = unwrapSupabaseResult(
-      await getSupabaseAdmin()
-        .from('proveedores')
-        .select(PROVEEDORES_SELECT)
-        .eq('id', req.params.id)
-        .single(),
-    ) as Row;
+    const proveedor = await consultarUna(
+      `select ${COLUMNAS} from proveedores where id = $1`,
+      [req.params.id],
+      NO_ENCONTRADO,
+    );
 
     res.status(200).json(mapProveedorFromDb(proveedor));
   }),
@@ -90,14 +83,14 @@ router.put(
   asyncHandler(async (req, res) => {
     validateProveedorPayload(req.body);
 
-    const proveedor = unwrapSupabaseResult(
-      await getSupabaseAdmin()
-        .from('proveedores')
-        .update(mapProveedorToDb(req.body))
-        .eq('id', req.params.id)
-        .select(PROVEEDORES_SELECT)
-        .single(),
-    ) as Row;
+    const proveedor = await consultarUna(
+      `update proveedores
+       set razon_social = $1, rut = $2, contacto = $3, telefono = $4, email = $5
+       where id = $6
+       returning ${COLUMNAS}`,
+      [...valoresProveedor(req.body), req.params.id],
+      NO_ENCONTRADO,
+    );
 
     res.status(200).json(mapProveedorFromDb(proveedor));
   }),
@@ -107,9 +100,7 @@ router.delete(
   '/:id',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    unwrapSupabaseResult(
-      await getSupabaseAdmin().from('proveedores').delete().eq('id', req.params.id),
-    );
+    await consultarUna('delete from proveedores where id = $1 returning id', [req.params.id], NO_ENCONTRADO);
     res.status(200).json({ success: true });
   }),
 );
