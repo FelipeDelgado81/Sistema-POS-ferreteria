@@ -27,6 +27,8 @@ const LINEA_LABEL: Record<CajaLineaTipo, string> = {
   venta_tarjeta: 'Venta Tarjeta',
   venta_transferencia: 'Venta Transferencia',
   venta_fiado: 'Venta Fiado',
+  abono_tarjeta: 'Abono Tarjeta',
+  abono_transferencia: 'Abono Transferencia',
   devolucion: 'Devolución',
   ingreso: 'Ingreso',
   retiro: 'Retiro',
@@ -38,6 +40,8 @@ const LINEA_STYLE: Record<CajaLineaTipo, string> = {
   venta_tarjeta: 'text-blue-600',
   venta_transferencia: 'text-violet-600',
   venta_fiado: 'text-amber-600',
+  abono_tarjeta: 'text-blue-600',
+  abono_transferencia: 'text-violet-600',
   devolucion: 'text-rose-600',
   ingreso: 'text-emerald-600',
   retiro: 'text-rose-600',
@@ -178,12 +182,14 @@ export default function Caja() {
               tone="blue"
               label="Ventas Tarjeta"
               value={money(c.caja.ventasTarjeta)}
+              detalle={conAbonos(c.caja.ventasTarjeta, c.caja.abonosTarjeta)}
             />
             <SummaryCard
               icon={<Landmark className="w-6 h-6" />}
               tone="violet"
               label="Transferencias"
               value={money(c.caja.ventasTransferencia)}
+              detalle={conAbonos(c.caja.ventasTransferencia, c.caja.abonosTransferencia)}
             />
             <div className="bg-orange-50 p-5 rounded-xl border border-orange-100 shadow-sm flex items-center gap-4">
               <div className="w-12 h-12 bg-orange-100 text-orange-600 rounded-full flex items-center justify-center shrink-0">
@@ -373,6 +379,10 @@ export default function Caja() {
   );
 }
 
+// Lo vendido más los abonos es lo que tiene que aparecer en el banco.
+const conAbonos = (ventas: number, abonos: number) =>
+  abonos > 0 ? `+ ${money(abonos)} en abonos = ${money(ventas + abonos)}` : undefined;
+
 type Tone = 'slate' | 'emerald' | 'blue' | 'violet';
 const TONE_STYLE: Record<Tone, string> = {
   slate: 'bg-slate-100 text-slate-600',
@@ -386,11 +396,13 @@ function SummaryCard({
   tone,
   label,
   value,
+  detalle,
 }: {
   icon: ReactNode;
   tone: Tone;
   label: string;
   value: string;
+  detalle?: string;
 }) {
   return (
     <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
@@ -400,6 +412,7 @@ function SummaryCard({
       <div>
         <p className="text-sm text-slate-500 font-medium">{label}</p>
         <p className="text-xl font-bold text-slate-800">{value}</p>
+        {detalle && <p className="text-xs text-slate-600">{detalle}</p>}
       </div>
     </div>
   );

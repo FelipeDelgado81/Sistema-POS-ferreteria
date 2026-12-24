@@ -137,6 +137,34 @@ describe('/api/fiados', () => {
     expect((await llamar('get', '/caja/actual')).body).toMatchObject({ ingresos: 0, efectivoEsperado: 0 });
   });
 
+  it('un pago cubre varias deudas y se puede corregir completo', async () => {
+    await base.db.exec('insert into caja_diaria default values');
+    const { id } = await crear();
+    await fiar(id, 1000);
+    await fiar(id, 500);
+    const res = await llamar('post', '/fiados/abonos', { clienteId: id, monto: 1200, medioPago: 'tarjeta' });
+    expect(res.status).toBe(201);
+    expect((await llamar('get', `/clientes/${id}`)).body.deuda).toBe(300);
+
+    const corregido = await llamar('post', `/fiados/abonos/${res.body.pagoId}/corregir`, { monto: 200, medioPago: 'efectivo', motivo: ' Mal medio ' });
+    expect(corregido.status).toBe(200);
+    expect((await llamar('get', `/clientes/${id}`)).body.deuda).toBe(1300);
+    const abonos = (await llamar('get', `/fiados?clienteId=${id}`)).body.flatMap((f: { abonos: object[] }) => f.abonos);
+    expect(abonos).toHaveLength(3);
+    expect(abonos).toContainEqual({
+      id: expect.any(String), pagoId: corregido.body.pagoId, monto: 200, fecha: expect.any(String), notas: null,
+      medioPago: 'efectivo', usuario: 'Ana', anulado: null,
+    });
+    expect(abonos).toContainEqual(expect.objectContaining({ pagoId: res.body.pagoId, anulado: { por: 'Ana', motivo: 'Mal medio' } }));
+
+    await llamar('post', `/fiados/abonos/${corregido.body.pagoId}/corregir`, { monto: 0 });
+    expect((await llamar('get', `/clientes/${id}`)).body.deuda).toBe(1500);
+  });
+
+  it.each([[{ monto: -1 }], [{ monto: 'x' }], [{}], [{ monto: 100, medioPago: 'fiado' }]])('no corrige con %o', async (cuerpo) => {
+    expect((await llamar('post', `/fiados/abonos/${NO_EXISTE}/corregir`, cuerpo)).status).toBe(400);
+  });
+
   it('una deuda no se abona con otro fiado', async () => {
     const fiadoId = await fiar((await crear()).id, 1000);
     const res = await llamar('post', `/fiados/${fiadoId}/abonos`, { monto: 400, medioPago: 'fiado' });

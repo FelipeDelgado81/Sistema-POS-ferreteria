@@ -129,7 +129,7 @@ async function buscarVenta(id: unknown) {
     [id],
   );
   const abonos = await consultar(
-    'select distinct a.medio_pago from abonos_fiados a join fiados f on f.id = a.fiado_id where f.venta_id = $1',
+    'select distinct a.medio_pago from abonos_fiados a join fiados f on f.id = a.fiado_id where f.venta_id = $1 and a.anulado_at is null',
     [id],
   );
   const entroPor = (medio: string) =>

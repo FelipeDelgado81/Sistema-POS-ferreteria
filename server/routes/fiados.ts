@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../lib/auth';
+import { requireAdmin, requireAuth } from '../lib/auth';
 import { consultar, consultarUna } from '../lib/db';
 import { asyncHandler, createHttpError } from '../lib/http';
 
@@ -15,8 +15,13 @@ const SELECT_FIADOS = `
     coalesce(
       (
         select json_agg(
-          json_build_object('id', a.id, 'monto', a.monto, 'fecha', a.fecha, 'notas', a.notas, 'medioPago', a.medio_pago)
-          order by a.fecha desc, a.id
+          json_build_object(
+            'id', a.id, 'pagoId', a.pago_id, 'monto', a.monto, 'fecha', a.fecha, 'notas', a.notas,
+            'medioPago', a.medio_pago, 'usuario', a.usuario,
+            'anulado', case when a.anulado_at is not null
+              then json_build_object('por', a.anulado_por, 'motivo', a.anulado_motivo) end
+          )
+          order by a.fecha desc, a.registrado_at desc, a.id
         )
         from abonos_fiados a
         where a.fiado_id = f.id
@@ -60,25 +65,64 @@ router.get(
   }),
 );
 
+const textoOpcional = (texto: unknown) => String(texto || '').trim() || null;
+
+function leerMedio(body: Row): string {
+  const medioPago = body?.medioPago ?? 'efectivo';
+  if (!['efectivo', 'tarjeta', 'transferencia'].includes(medioPago)) {
+    throw createHttpError(400, 'El abono se paga con efectivo, tarjeta o transferencia');
+  }
+  return medioPago;
+}
+
+function leerAbono(body: Row): [number, string] {
+  const monto = Number(body?.monto);
+  if (!Number.isFinite(monto) || monto <= 0) {
+    throw createHttpError(400, 'El monto del abono debe ser mayor a cero');
+  }
+  return [monto, leerMedio(body)];
+}
+
+// Un solo pago para varias deudas del cliente, desde la más antigua.
+router.post(
+  '/abonos',
+  asyncHandler(async (req, res) => {
+    if (!req.body?.clienteId) throw createHttpError(400, 'El cliente es obligatorio');
+    const [monto, medioPago] = leerAbono(req.body);
+
+    const [{ pagoId }] = await consultar('select registrar_abono_cliente($1, $2, $3, $4, $5) as "pagoId"', [
+      req.body.clienteId, monto, textoOpcional(req.body.notas), req.user?.name, medioPago,
+    ]);
+    res.status(201).json({ pagoId });
+  }),
+);
+
+// Reemplaza un pago mal registrado. Con monto cero solo lo anula.
+router.post(
+  '/abonos/:pagoId/corregir',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const monto = req.body?.monto;
+    if (typeof monto !== 'number' || !Number.isFinite(monto) || monto < 0) {
+      throw createHttpError(400, 'El monto correcto debe ser cero o más');
+    }
+
+    const [{ pagoId }] = await consultar('select corregir_abono($1, $2, $3, $4, $5) as "pagoId"', [
+      req.params.pagoId, monto, leerMedio(req.body), textoOpcional(req.body.motivo), req.user?.name,
+    ]);
+    res.status(200).json({ pagoId });
+  }),
+);
+
 router.post(
   '/:id/abonos',
   asyncHandler(async (req, res) => {
-    const monto = Number(req.body?.monto);
-    if (!Number.isFinite(monto) || monto <= 0) {
-      throw createHttpError(400, 'El monto del abono debe ser mayor a cero');
-    }
-
-    const medioPago = req.body?.medioPago ?? 'efectivo';
-    if (!['efectivo', 'tarjeta', 'transferencia'].includes(medioPago)) {
-      throw createHttpError(400, 'El abono se paga con efectivo, tarjeta o transferencia');
-    }
-
-    const notas = String(req.body?.notas || '').trim() || null;
+    const [monto, medioPago] = leerAbono(req.body);
 
     await consultar('select registrar_abono($1, $2, $3, $4, $5)', [
       req.params.id,
       monto,
-      notas,
+      textoOpcional(req.body.notas),
       req.user?.name,
       medioPago,
     ]);
