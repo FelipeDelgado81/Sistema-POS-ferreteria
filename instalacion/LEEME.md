@@ -105,10 +105,38 @@ archivo del pendrive:
 powershell -ExecutionPolicy Bypass -File instalacion\restaurar.ps1 E:\ferreteria-respaldos\ferreteria-2026-01-31.dump
 ```
 
+## Ver el resumen en el celular
+
+Es opcional. El computador envía cada 5 minutos los totales de ventas y ganancia, y cuántos productos hay que
+reponer, a una página privada en Cloudflare. No envía fiados, clientes ni RUT. Sin internet se sigue vendiendo
+igual, y el resumen se pone al día cuando vuelve la conexión.
+
+1. Crea una cuenta gratuita en <https://dash.cloudflare.com/sign-up> y confirma tu correo.
+2. En PowerShell como administrador:
+
+```powershell
+cd C:\ferreteria-pos
+```
+
+```powershell
+npm.cmd run celular
+```
+
+Se abre el navegador para autorizar la conexión. La primera vez también pide elegir un nombre para la dirección:
+puede ser cualquiera que esté libre. Al terminar muestra la dirección y la clave. **Anota la clave**, porque no
+se vuelve a mostrar, y reinicia el computador.
+
+En el celular se entra una vez con la clave y dura 90 días. Si pierdes el teléfono o la clave, repite el segundo
+paso: la clave cambia y se cierran las entradas anteriores.
+
+Para dejar de enviar, borra de `.env.local` las líneas que empiezan con `RESUMEN_` y reinicia el computador.
+
 ## Si algo falla
 
 - **La página no abre:** espera un minuto, porque el sistema se vuelve a encender solo. Si sigue igual,
   el motivo está en `C:\ferreteria-pos\logs\servidor.log`.
 - **Olvidaste la contraseña de administrador:** en PowerShell como administrador, dentro de
   `C:\ferreteria-pos`, ejecuta `npm.cmd run crear-admin` con el mismo nombre de usuario.
+- **El celular muestra cifras antiguas:** revisa la hora que sale arriba. Si el computador está encendido y con
+  internet, el motivo está en `C:\ferreteria-pos\logs\servidor.log`.
 - **Aparece un aviso del respaldo:** el motivo está en `C:\ferreteria-pos\logs\respaldo.log`.

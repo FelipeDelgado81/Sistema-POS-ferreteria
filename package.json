@@ -11,6 +11,7 @@
     "crear-admin": "tsx --env-file=.env.local server/crearAdmin.ts",
     "respaldar": "tsx --env-file=.env.local server/respaldar.ts",
     "restaurar": "tsx --env-file=.env.local server/restaurar.ts",
+    "celular": "tsx server/celular.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

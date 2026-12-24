@@ -1,0 +1,11 @@
+{
+  // Configuración de la página del celular en Cloudflare. No lleva claves.
+  "name": "ferreteria-resumen",
+  "main": "pagina.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  "durable_objects": { "bindings": [{ "name": "RESUMEN", "class_name": "Resumen" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Resumen"] }]
+}
