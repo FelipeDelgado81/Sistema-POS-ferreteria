@@ -29,6 +29,13 @@ Cierra PowerShell y ábrelo otra vez como administrador, para que reconozca los 
 git clone -b develop https://github.com/FelipeDelgado81/Sistema-POS-ferreteria.git C:\ferreteria-pos
 ```
 
+El código es privado: si se abre una ventana de GitHub, elige **Sign in with your browser** y entra con la cuenta
+dueña del código. Si dice `Repository not found`, entraste con otra cuenta.
+
+Windows recuerda esa entrada, y con ella se puede cambiar el código. Si otras personas usan la misma cuenta de
+Windows, bórrala al terminar: menú Inicio, **Administrador de credenciales > Credenciales de Windows**,
+`git:https://github.com`, **Quitar**. El sistema sigue funcionando igual; solo la pedirá de nuevo al actualizar.
+
 ```powershell
 cd C:\ferreteria-pos
 ```
@@ -53,6 +60,8 @@ cd C:\ferreteria-pos
 ```powershell
 git pull
 ```
+
+Si pide entrar a GitHub, hazlo igual que en la instalación.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File instalacion\instalar.ps1
