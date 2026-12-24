@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Search, UserPlus, CreditCard, AlertCircle, FileText, Loader2 } from 'lucide-react';
+import { extractError } from '@/lib/errores';
 import { cn } from '@/lib/utils';
 import type { ClienteForm } from '@/types';
 import type { Cliente } from '@/types';
@@ -36,13 +37,13 @@ export default function Clientes() {
 
   const handleOpenModal = () => {
     setFormData(emptyForm);
+    createMutation.reset();
     setIsModalOpen(true);
   };
 
-  const handleSave = async (e: { preventDefault(): void }) => {
+  const handleSave = (e: { preventDefault(): void }) => {
     e.preventDefault();
-    await createMutation.mutateAsync(formData);
-    setIsModalOpen(false);
+    createMutation.mutate(formData, { onSuccess: () => setIsModalOpen(false) });
   };
 
   if (error) {
@@ -196,7 +197,7 @@ export default function Clientes() {
         <form onSubmit={handleSave} className="space-y-4">
           {createMutation.error && (
             <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
-              Error al crear cliente
+              {extractError(createMutation.error)}
             </p>
           )}
           <div>
