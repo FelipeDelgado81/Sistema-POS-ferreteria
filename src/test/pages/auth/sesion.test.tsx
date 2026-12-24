@@ -84,4 +84,20 @@ describe('sesión', () => {
     expect(await screen.findByText('Carrito de Venta')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Usuarios' })).not.toBeInTheDocument();
   });
+
+  it('el administrador entra directo al panel del dueño', async () => {
+    red.mockImplementation((ruta) => [200, ruta === 'get /sesion' ? ana : null]);
+    abrir('/dashboard');
+    expect(await screen.findByRole('link', { name: 'Panel del dueño' })).toBeInTheDocument();
+    expect(red).toHaveBeenCalledWith('get /panel');
+    expect(red).not.toHaveBeenCalledWith('get /dashboard');
+  });
+
+  it('un vendedor no pide los datos del panel del dueño', async () => {
+    red.mockImplementation((ruta) => [200, ruta === 'get /sesion' ? { ...ana, rol: 'seller' } : null]);
+    abrir('/dashboard');
+    expect(await screen.findByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(red).toHaveBeenCalledWith('get /dashboard');
+    expect(red).not.toHaveBeenCalledWith('get /panel');
+  });
 });

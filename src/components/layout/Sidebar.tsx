@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
 
 const navItems = [
-  { icon: LayoutDashboard, label: 'Dashboard', href: '/dashboard' },
+  { icon: LayoutDashboard, label: 'Dashboard', labelAdmin: 'Panel del dueño', href: '/dashboard' },
   { icon: Package, label: 'Inventario', href: '/inventario' },
   { icon: ShoppingCart, label: 'Punto de Venta', href: '/ventas' },
   { icon: Receipt, label: 'Historial de Ventas', href: '/historial' },
@@ -47,7 +47,7 @@ export default function Sidebar() {
                   <div className="absolute left-0 w-1 h-6 bg-asr-danger rounded-r-full" />
                 )}
                 <item.icon className={cn("w-5 h-5 mr-3 transition-transform duration-200", isActive ? "scale-110" : "group-hover:scale-110")} />
-                {item.label}
+                {(esAdmin && item.labelAdmin) || item.label}
               </>
             )}
           </NavLink>

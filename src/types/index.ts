@@ -217,6 +217,38 @@ export interface DashboardData {
   topProductos: DashboardTopProducto[];
 }
 
+// Panel del dueño. Las ventas incluyen IVA; la ganancia no.
+export interface PanelPeriodo {
+  ventas: number;
+  ganancia: number;
+  cantidad: number;
+  // Porcentaje frente al período anterior; null si no hubo ventas para comparar.
+  variacion: number | null;
+}
+
+export interface PanelDia {
+  fecha: string;
+  ventas: number;
+  ganancia: number;
+}
+
+export interface PanelData {
+  hoy: PanelPeriodo;
+  mes: PanelPeriodo;
+  dias: PanelDia[];
+  // Lo pagado con varios medios viene repartido entre ellos.
+  mediosPago: Record<Exclude<MedioPago, 'mixto'>, number>;
+  productos: { nombre: string; unidad: Unidad; cantidad: number; ventas: number; ganancia: number }[];
+  ventasSinCosto: number;
+  fiados: { total: number; clientes: number; atrasado: number };
+  inventario: {
+    valor: number;
+    sinCosto: number;
+    bajoStock: number;
+    porReponer: { nombre: string; unidad: Unidad; stock: number; minimo: number }[];
+  };
+}
+
 // Reportes
 export type ReportePeriodo = 'hoy' | 'semana' | 'mes' | 'trimestre' | 'anio';
 

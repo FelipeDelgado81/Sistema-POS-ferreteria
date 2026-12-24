@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import Layout from './components/layout/Layout';
 import Dashboard from './pages/dashboard/Dashboard';
+import Panel from './pages/panel/Panel';
 import Inventario from './pages/inventario/Inventario';
 import POS from './pages/ventas/POS';
 import Historial from './pages/ventas/Historial';
@@ -31,13 +32,20 @@ function AdminRoute({ children }: { children: ReactNode }) {
   return esAdmin ? children : <Navigate to="/ventas" replace />;
 }
 
+// La ganancia es solo para administradores: el vendedor ve el resumen de siempre.
+function Inicio() {
+  const { esAdmin, loading } = useAuth();
+  if (loading) return null;
+  return esAdmin ? <Panel /> : <Dashboard />;
+}
+
 function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>
         <Route index element={<Navigate to="/dashboard" replace />} />
-        <Route path="dashboard" element={<Dashboard />} />
+        <Route path="dashboard" element={<Inicio />} />
         <Route path="inventario" element={<Inventario />} />
         <Route path="ventas" element={<POS />} />
         <Route path="historial" element={<Historial />} />
