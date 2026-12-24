@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Search, ShoppingCart, Trash2, Printer, CreditCard, Banknote, Clock, Landmark, Split, Percent, Usb, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Search, ShoppingCart, Trash2, Printer, CreditCard, Banknote, Clock, Landmark, Split, Percent, CheckCircle2, AlertCircle } from 'lucide-react';
 import axios from 'axios';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
@@ -163,6 +163,19 @@ export default function POS() {
       setProcessing(false);
     }
   };
+
+  // Sin lista de dependencias: el atajo siempre usa el carrito y el total del momento.
+  useEffect(() => {
+    const atajos = (e: KeyboardEvent) => {
+      if (e.key !== 'F8' && e.key !== 'F9') return;
+      e.preventDefault();
+      if (e.repeat || modal || !sePuedeCobrar) return;
+      if (e.key === 'F8') setModal('efectivo');
+      else processSale('tarjeta');
+    };
+    window.addEventListener('keydown', atajos);
+    return () => window.removeEventListener('keydown', atajos);
+  });
 
   return (
     <div className="h-[calc(100vh-6rem)] flex flex-col lg:flex-row gap-6 animate-in fade-in duration-500 relative">
@@ -431,12 +444,6 @@ export default function POS() {
             >
               <Printer className="w-4 h-4" />
               Cotización
-            </button>
-            <button
-              className="flex items-center justify-center p-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-400 hover:text-slate-600 rounded-lg transition-colors"
-              title="Conectar Cajón/Impresora USB"
-            >
-              <Usb className="w-5 h-5" />
             </button>
           </div>
         </div>
