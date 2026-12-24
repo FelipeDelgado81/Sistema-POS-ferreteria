@@ -27,3 +27,7 @@ dist-ssr
 .env*.local
 .wrangler
 .dev.vars
+
+# Boleta electrónica: el certificado y los folios nunca van en Git.
+*.pfx
+*.p12
