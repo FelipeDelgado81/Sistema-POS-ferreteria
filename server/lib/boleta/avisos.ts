@@ -10,9 +10,16 @@ export interface NotaPendiente {
   monto: number;
 }
 
+export interface Rechazada {
+  id: string;
+  folio: number;
+  motivo: string;
+}
+
 export interface EstadoBoletas {
   activa: boolean;
   avisos: string[];
+  rechazadas: Rechazada[];
   // Boletas de ventas anuladas o devueltas, que necesitan una nota de crédito.
   notas: NotaPendiente[];
 }
@@ -66,6 +73,7 @@ async function avisosEnvio(ahora: Date): Promise<string[]> {
     `select count(*) filter (where b.estado = 'por_emitir' and b.ultimo_error is not null and v.estado = 'completada')::int as con_error,
             max(b.ultimo_error) filter (where b.estado = 'por_emitir' and v.estado = 'completada') as error,
             count(*) filter (where b.estado = 'pendiente' and b.emitida < $1)::int as sin_enviar,
+            max(b.ultimo_error) filter (where b.estado = 'pendiente' and b.emitida < $1) as error_envio,
             count(*) filter (where b.estado = 'enviada' and b.enviada < $2)::int as sin_respuesta
      from boletas b join ventas v on v.id = b.venta_id
      where b.estado in ('por_emitir', 'pendiente', 'enviada')`,
@@ -73,13 +81,11 @@ async function avisosEnvio(ahora: Date): Promise<string[]> {
   );
   if (cuenta.con_error) avisos.push(`Hay ${plural(cuenta.con_error, 'venta', 'ventas')} sin boleta: ${cuenta.error}.`);
   if (cuenta.sin_enviar) {
-    avisos.push(`${plural(cuenta.sin_enviar, 'boleta lleva', 'boletas llevan')} más de una hora sin enviarse al SII. Revisa la conexión a internet.`);
+    avisos.push(`${plural(cuenta.sin_enviar, 'boleta lleva', 'boletas llevan')} más de una hora sin enviarse al SII: ${cuenta.error_envio ?? 'están en la fila'}.`);
   }
   if (cuenta.sin_respuesta) {
     avisos.push(`${plural(cuenta.sin_respuesta, 'boleta lleva', 'boletas llevan')} más de un día sin respuesta del SII.`);
   }
-  const rechazadas = await consultar("select folio, ultimo_error from boletas where estado = 'rechazada' order by folio");
-  for (const { folio, ultimo_error: motivo } of rechazadas) avisos.push(`El SII rechazó la boleta N° ${folio}: ${motivo}.`);
   return avisos;
 }
 
@@ -88,7 +94,7 @@ const NOTAS = `
   select * from (
     select b.id, b.folio, (case v.estado when 'anulada' then v.total else v.devuelto end - b.nota_credito)::float as monto
     from boletas b join ventas v on v.id = b.venta_id
-    where b.folio is not null
+    where b.estado in ('pendiente', 'enviada', 'aceptada')
   ) n
   where monto > 0`;
 
@@ -97,6 +103,10 @@ export async function avisosBoleta({ ahora = new Date(), ...opciones }: Opciones
   return {
     activa: true,
     avisos: ['Ensayo de boletas: no son válidas ni se envían al SII.', ...deCarpeta, ...(await avisosEnvio(ahora))],
+    rechazadas: await consultar<Rechazada>(
+      `select b.id, b.folio, b.ultimo_error as motivo from boletas b join ventas v on v.id = b.venta_id
+       where b.estado = 'rechazada' and v.estado = 'completada' order by b.folio`,
+    ),
     notas: await consultar<NotaPendiente>(`${NOTAS} order by folio`),
   };
 }

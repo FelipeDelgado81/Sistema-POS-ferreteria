@@ -9,3 +9,7 @@ export const getBoletas = async (): Promise<EstadoBoletas> => {
 export const marcarNotaCredito = async ({ id, monto }: NotaPendiente): Promise<void> => {
   await api.post(`/boletas/${id}/nota-credito`, { monto });
 };
+
+export const emitirDeNuevo = async (id: string): Promise<void> => {
+  await api.post(`/boletas/${id}/emitir-de-nuevo`);
+};

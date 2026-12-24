@@ -22,7 +22,7 @@ export function programarBoletas(): boolean {
     if (ocupado) return;
     ocupado = true;
     try {
-      await procesarBoletas({ ...opciones, sii });
+      await procesarBoletas({ ...opciones, conectar: () => sii });
       if (error) console.log(`${new Date().toISOString()} Las boletas se volvieron a emitir`);
       error = null;
     } catch (err) {

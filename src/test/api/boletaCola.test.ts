@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { base } from './pgFalso';
 import { avisosBoleta } from '../../../server/lib/boleta/avisos';
-import { procesarBoletas, type Sii } from '../../../server/lib/boleta/cola';
+import { emitirDeNuevo, procesarBoletas, type Sii } from '../../../server/lib/boleta/cola';
 import { carpetaPrueba, CLAVE, foliosPrueba } from './boletaPrueba';
 
 vi.mock('pg', () => import('./pgFalso'));
@@ -14,10 +14,11 @@ const enMinutos = (minutos: number) => new Date(AHORA.getTime() + minutos * 60_0
 
 let carpeta: string;
 let productoId: string;
-let sii: { enviar: ReturnType<typeof vi.fn<Sii['enviar']>>; consultar: ReturnType<typeof vi.fn<Sii['consultar']>> };
+let sii: { [K in keyof Sii]: ReturnType<typeof vi.fn<Sii[K]>> };
 
-const procesar = (ahora = AHORA) => procesarBoletas({ carpeta, clave: CLAVE, sii, ahora });
+const procesar = (ahora = AHORA) => procesarBoletas({ carpeta, clave: CLAVE, conectar: () => sii, ahora });
 const avisos = async (ahora = AHORA) => (await avisosBoleta({ carpeta, clave: CLAVE, ahora })).avisos.join('\n');
+const rechazadas = async () => (await avisosBoleta({ carpeta, clave: CLAVE, ahora: AHORA })).rechazadas;
 const boletas = () => base.filas('select folio, estado, intentos from boletas order by folio nulls last, created_at');
 
 // Las ventas tienen horas distintas para que el orden sea siempre el mismo.
@@ -49,6 +50,7 @@ beforeEach(async () => {
   sii = {
     enviar: vi.fn<Sii['enviar']>(async () => `envio-${++envios}`),
     consultar: vi.fn<Sii['consultar']>(async () => ({ estado: 'aceptada' })),
+    buscar: vi.fn<Sii['buscar']>(async () => 'no'),
   };
 });
 
@@ -183,8 +185,8 @@ describe('lo que no se puede usar', () => {
   });
 
   it('clave equivocada del certificado, sin mostrarla', async () => {
-    await expect(procesarBoletas({ carpeta, clave: 'otra-clave', sii, ahora: AHORA })).rejects.toThrow(/clave del certificado/);
-    await expect(procesarBoletas({ carpeta, clave: 'otra-clave', sii, ahora: AHORA })).rejects.not.toThrow(/otra-clave/);
+    await expect(procesarBoletas({ carpeta, clave: 'otra-clave', conectar: () => sii, ahora: AHORA })).rejects.toThrow(/clave del certificado/);
+    await expect(procesarBoletas({ carpeta, clave: 'otra-clave', conectar: () => sii, ahora: AHORA })).rejects.not.toThrow(/otra-clave/);
   });
 });
 
@@ -291,7 +293,103 @@ describe('respuesta del SII', () => {
     await procesar(enMinutos(1));
     await procesar(enMinutos(30));
     expect(sii.enviar).toHaveBeenCalledTimes(1);
-    expect(await avisos(enMinutos(30))).toContain('El SII rechazó la boleta N° 1: Firma inválida');
+    expect(await rechazadas()).toEqual([{ id: expect.any(String), folio: 1, motivo: 'Firma inválida' }]);
+  });
+});
+
+// Si la respuesta se corta, no se sabe si la boleta llegó. Enviarla de nuevo da «repetida», que
+// parece un rechazo sin serlo.
+describe('cuando no se sabe si el SII la recibió', () => {
+  it('antes de reintentar pregunta, y si ya la tiene no la envía otra vez', async () => {
+    sii.enviar.mockRejectedValueOnce(new Error('Se cortó'));
+    sii.buscar.mockResolvedValue('recibida');
+    await vender();
+    await procesar();
+    await procesar(enMinutos(2));
+    expect(sii.enviar).toHaveBeenCalledTimes(1);
+    expect(await boletas()).toMatchObject([{ folio: 1, estado: 'aceptada' }]);
+  });
+
+  it('un rechazo no cuenta si el SII tiene la boleta', async () => {
+    sii.consultar.mockResolvedValue({ estado: 'rechazada', detalle: 'Envío repetido' });
+    sii.buscar.mockResolvedValue('recibida');
+    await vender();
+    await procesar();
+    await procesar(enMinutos(1));
+    expect(await boletas()).toMatchObject([{ folio: 1, estado: 'aceptada' }]);
+  });
+
+  it('si el SII tiene otra boleta con ese número, queda rechazada', async () => {
+    sii.enviar.mockRejectedValueOnce(new Error('Se cortó'));
+    sii.buscar.mockResolvedValue('distinta');
+    await vender();
+    await procesar();
+    await procesar(enMinutos(2));
+    expect(await rechazadas()).toMatchObject([{ folio: 1, motivo: 'El SII ya tiene otra boleta con este número' }]);
+  });
+});
+
+describe('emitir de nuevo una rechazada', () => {
+  const rechazar = async () => {
+    sii.consultar.mockResolvedValueOnce({ estado: 'rechazada', detalle: 'Firma inválida' });
+    const venta = await vender();
+    await procesar();
+    await procesar(enMinutos(1));
+    const [{ id }] = await rechazadas();
+    return { venta, id };
+  };
+
+  it('usa otro número y guarda la anterior', async () => {
+    const { venta, id } = await rechazar();
+    expect(await emitirDeNuevo(id)).toBe(true);
+    expect(await rechazadas()).toEqual([]);
+    await procesar(enMinutos(2));
+    expect(await base.filas('select venta_id, folio, estado from boletas order by folio')).toEqual([
+      { venta_id: venta, folio: 1, estado: 'reemplazada' },
+      { venta_id: venta, folio: 2, estado: 'enviada' },
+    ]);
+    await procesar(enMinutos(5));
+    await procesar(enMinutos(9));
+    expect(await base.contar('boletas')).toBe(2);
+  });
+
+  it('si el SII la aceptó mientras tanto, no emite otra', async () => {
+    const { id } = await rechazar();
+    await emitirDeNuevo(id);
+    sii.buscar.mockResolvedValue('recibida');
+    await procesar(enMinutos(2));
+    expect(await boletas()).toMatchObject([{ folio: 1, estado: 'aceptada' }]);
+  });
+
+  it('sin internet espera: primero hay que saber si la tiene', async () => {
+    const { id } = await rechazar();
+    await emitirDeNuevo(id);
+    sii.buscar.mockRejectedValueOnce(new Error('Sin conexión'));
+    await procesar(enMinutos(2));
+    expect(await boletas()).toMatchObject([{ folio: 1, estado: 'por_reemplazar' }]);
+    await procesar(enMinutos(10));
+    expect((await boletas()).map((b) => b.folio)).toEqual([1, 2]);
+  });
+
+  it('pedirlo dos veces emite una sola', async () => {
+    const { id } = await rechazar();
+    expect(await emitirDeNuevo(id)).toBe(true);
+    expect(await emitirDeNuevo(id)).toBe(false);
+  });
+
+  it('no se puede con una aceptada', async () => {
+    await vender();
+    await procesar();
+    await procesar(enMinutos(1));
+    const [{ id }] = await base.filas<{ id: string }>('select id from boletas');
+    expect(await emitirDeNuevo(id)).toBe(false);
+  });
+
+  it('una rechazada de una venta anulada no pide nada', async () => {
+    const { venta } = await rechazar();
+    await base.filas("update ventas set estado = 'anulada' where id = $1", [venta]);
+    const estado = await avisosBoleta({ carpeta, clave: CLAVE, ahora: AHORA });
+    expect(estado).toMatchObject({ rechazadas: [], notas: [] });
   });
 });
 
@@ -307,7 +405,7 @@ describe('avisos', () => {
     await vender();
     await procesar();
     expect(await avisos(enMinutos(59))).not.toContain('sin enviar');
-    expect(await avisos(enMinutos(61))).toContain('1 boleta lleva más de una hora sin enviarse al SII');
+    expect(await avisos(enMinutos(61))).toContain('1 boleta lleva más de una hora sin enviarse al SII: Sin conexión.');
   });
 
   it('una boleta que el SII no contesta en un día', async () => {
