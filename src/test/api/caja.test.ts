@@ -164,6 +164,44 @@ describe('/api/caja', () => {
     expect((await llamar('post', ruta, body)).status).toBe(estado);
   });
 
+  it.each([
+    ['/caja/abrir', { fondoInicial: 100_000_000 }],
+    ['/caja/movimiento', { tipo: 'ingreso', monto: 100_000_000 }],
+    ['/caja/movimiento', { tipo: 'retiro', monto: 100_000_000 }],
+    ['/caja/cerrar', { efectivoFisico: 100_000_000 }],
+  ])('rechaza un monto que solo puede ser un error: %s con %j', async (ruta, body) => {
+    if (ruta !== '/caja/abrir') await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    const res = await llamar('post', ruta, body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('El monto no puede pasar de $99.999.999. Revisa si sobra un cero');
+  });
+
+  it('se puede cerrar aunque los montos sumen más de lo que cabía antes', async () => {
+    await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    await base.db.exec(`
+      insert into movimientos_caja (caja_id, tipo, monto) select id, 'ingreso', 9999999999 from caja_diaria, generate_series(1, 2);
+      insert into ventas (total, medio_pago) select 9999999999, m from unnest(array['efectivo', 'tarjeta', 'transferencia']) m, generate_series(1, 2);
+    `);
+    expect((await llamar('post', '/caja/cerrar', { efectivoFisico: 0 })).status).toBe(200);
+  });
+
+  it('guarda quién la abrió y quién la cerró', async () => {
+    const abierta = await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    expect(abierta.body.lineas[0]).toMatchObject({ tipo: 'apertura', usuario: 'Ana' });
+    expect(abierta.body.cerradaPor).toBeNull();
+    expect((await llamar('post', '/caja/cerrar', { efectivoFisico: 0 })).body.cerradaPor).toBe('Ana');
+
+    await usarRol('admin');
+    expect((await llamar('post', '/caja/reabrir')).body.cerradaPor).toBeNull();
+  });
+
+  it('la descripción de un movimiento tiene un largo máximo', async () => {
+    await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    const res = await llamar('post', '/caja/movimiento', { tipo: 'retiro', monto: 1, descripcion: 'x'.repeat(501) });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('El texto es muy largo: el máximo es de 500 letras');
+  });
+
   it('de noche busca la caja del día de Chile', async () => {
     await base.db.exec("insert into caja_diaria (fecha) values ('2026-05-20')");
     // 23:30 del 20 de mayo en Chile; en UTC ya es 21.

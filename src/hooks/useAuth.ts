@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { extractError } from '@/lib/errores';
-import { SESION_KEY } from '@/lib/queryClient';
+import { olvidarSesion, SESION_KEY } from '@/lib/queryClient';
 import { cerrarSesion, getSesion, iniciarSesion } from '@/services/sesionService';
 
 type LoginResult =
@@ -32,10 +32,8 @@ export function useAuth() {
       window.alert(`No se pudo cerrar la sesión: ${extractError(err)}`);
       return;
     }
-    // Sin sesión, PrivateRoute lleva al ingreso. Los demás datos se borran para
-    // que no los vea quien entre después.
-    qc.setQueryData(SESION_KEY, null);
-    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== SESION_KEY[0] });
+    // Sin sesión, PrivateRoute lleva al ingreso.
+    olvidarSesion(qc);
   };
 
   return {

@@ -11,10 +11,10 @@ import { CLIENTES_KEY } from '@/hooks/queries/useClientesQuery';
 import { FIADOS_KEY } from '@/hooks/queries/useFiadosQuery';
 import { COTIZACIONES_KEY } from '@/hooks/queries/useCotizacionesQuery';
 import { VENTAS_KEY } from '@/hooks/queries/useVentasQuery';
-import { UNIDADES, cantidadEscrita, formatearCantidad, redondearCantidad } from '@/lib/cantidades';
-import { clp, montoDescuento, redondearEfectivo, totalLinea } from '@/lib/montos';
+import { UNIDADES, cantidadEscrita, formatearCantidad, numeroCantidad, redondearCantidad } from '@/lib/cantidades';
+import { clp, montoDescuento, redondearEfectivo } from '@/lib/montos';
 import { buscarPorCodigo, filtrarProductos } from './buscarProductos';
-import { precioDeHoy, precioEnVenta } from './carritoCotizado';
+import { baseDescuento, lineasEnVenta, precioDeHoy, totalDeLineas } from './carritoCotizado';
 import AvisoCotizacion from './components/AvisoCotizacion';
 import CantidadInput from './components/CantidadInput';
 import CotizacionModal from './components/CotizacionModal';
@@ -27,7 +27,7 @@ import { useCarrito } from './hooks/useCarrito';
 import { extractError } from '@/lib/errores';
 import { imprimirVenta } from '@/services/impresoraService';
 import { createVenta } from '@/services/ventasService';
-import type { Cliente, Producto, CartItem, MedioPago } from '@/types';
+import type { Cliente, Descuento, Producto, CartItem, MedioPago } from '@/types';
 
 // Dibujar miles de botones haría lenta la pantalla en cada tecla.
 const MAX_VISIBLES = 60;
@@ -107,13 +107,21 @@ export default function POS() {
   const updateQuantity = (id: string, quantity: number) =>
     setCart((prev) => prev.map((item) => (item.id === id ? { ...item, quantity } : item)));
 
-  const precioDe = (p: Producto) => precioEnVenta(p, priceType, cotizacion);
+  const lineasDe = (item: CartItem) => lineasEnVenta(item, item.quantity, priceType, cotizacion);
+  // Lo que costaría agregar uno más.
+  const precioDe = (p: Producto) => {
+    const yaLleva = cart.find((item) => item.id === p.id)?.quantity ?? 0;
+    return lineasEnVenta(p, yaLleva + 1, priceType, cotizacion).at(-1)!.precio;
+  };
 
-  const subtotal = cart.reduce((sum, item) => sum + totalLinea(item.quantity, precioDe(item)), 0);
-  const completo = cart.length > 0 && !processing && cart.every((item) => cantidadEscrita(item) && precioDe(item) > 0);
+  const lineas = cart.flatMap(lineasDe);
+  const subtotal = totalDeLineas(lineas);
+  const completo = cart.length > 0 && !processing && cart.every(cantidadEscrita) && lineas.every((l) => l.precio > 0);
   const sePuedeCobrar = completo && !cart.some(faltaConfirmar);
 
-  const discountAmount = montoDescuento(subtotal, descuento.tipo, descuento.valor);
+  const descontar = (d: Descuento) => montoDescuento(baseDescuento(lineas, d, priceType, cotizacion), d.tipo, d.valor);
+  const soloLoCotizado = baseDescuento(lineas, descuento, priceType, cotizacion) < subtotal;
+  const discountAmount = descontar(descuento);
   const total = subtotal - discountAmount;
   const tipoPrecio = priceType === 'retail' ? 'minorista' : 'mayorista';
 
@@ -310,9 +318,10 @@ export default function POS() {
           ) : (
             <div className="space-y-3">
               {cart.map((item) => {
-                const itemPrice = precioDe(item);
+                const partes = lineasDe(item);
+                const itemPrice = partes[0].precio;
                 const hoy = precioDeHoy(item, priceType);
-                const cotizado = cotizacion?.priceType === priceType ? cotizacion.precios[item.id] : undefined;
+                const cotizado = cotizacion?.priceType === priceType ? cotizacion.cotizados[item.id]?.precio : undefined;
                 return (
                   <div key={item.id} className="flex gap-3 p-3 border border-slate-100 rounded-lg bg-slate-50/50">
                     <div className="flex-1 min-w-0">
@@ -321,17 +330,22 @@ export default function POS() {
                         ${itemPrice.toLocaleString('es-CL')}
                         {item.unidad !== 'unidad' && ` por ${UNIDADES[item.unidad].nombre.toLowerCase()}`}
                       </div>
-                      {cotizado !== undefined && cotizado !== hoy && (
+                      {partes.length > 1 && (
+                        <p className="text-amber-700 text-xs mt-0.5">
+                          {`${numeroCantidad(partes[0].cantidad)} a ${clp(partes[0].precio)} cotizado y ${numeroCantidad(partes[1].cantidad)} a ${clp(hoy)}`}
+                        </p>
+                      )}
+                      {partes.length === 1 && cotizado !== undefined && cotizado !== hoy && (
                         <p className="text-amber-700 text-xs mt-0.5">
                           {itemPrice === cotizado ? `Precio cotizado. Hoy vale ${clp(hoy)}` : `Se cotizó a ${clp(cotizado)}`}
                         </p>
                       )}
                       {item.quantity !== 1 && (
                         <div className="text-slate-500 text-xs mt-0.5">
-                          Total: ${totalLinea(item.quantity, itemPrice).toLocaleString('es-CL')}
+                          Total: {clp(totalDeLineas(partes))}
                         </div>
                       )}
-                      {itemPrice <= 0 && (
+                      {partes.some((parte) => parte.precio <= 0) && (
                         <p className="text-rose-600 text-xs mt-0.5">
                           No tiene precio {priceType === 'retail' ? 'de venta' : 'mayorista'}
                         </p>
@@ -383,7 +397,11 @@ export default function POS() {
             </div>
             {discountAmount > 0 && (
               <div className="flex justify-between text-emerald-600">
-                <span>Descuento{descuento.tipo === 'percent' && ` ${descuento.valor.toLocaleString('es-CL')}%`}</span>
+                <span>
+                  {'Descuento'}
+                  {descuento.tipo === 'percent' && ` ${descuento.valor.toLocaleString('es-CL')}%`}
+                  {soloLoCotizado && ' de lo cotizado'}
+                </span>
                 <span>-${discountAmount.toLocaleString('es-CL')}</span>
               </div>
             )}
@@ -490,6 +508,7 @@ export default function POS() {
       {modal === 'descuento' && (
         <DescuentoModal
           subtotal={subtotal}
+          descontar={descontar}
           actual={descuento}
           onClose={() => setModal(null)}
           onAplicar={(nuevo) => {

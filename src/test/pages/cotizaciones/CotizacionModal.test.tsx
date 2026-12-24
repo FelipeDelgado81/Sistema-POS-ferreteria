@@ -54,6 +54,11 @@ it('sin tocar nada guarda sin cliente y por 15 días, y después deja imprimir o
   await waitFor(() => expect(descargarCotizacion).toHaveBeenCalledWith(cotizacion));
 });
 
+it('no deja elegir más de 90 días', () => {
+  abrir();
+  expect(screen.getByLabelText('Los precios valen hasta')).toHaveAttribute('max', dentroDe(90));
+});
+
 it('se puede elegir al cliente y otra fecha', async () => {
   abrir();
   await userEvent.click(screen.getByRole('button', { name: 'Elegir cliente' }));

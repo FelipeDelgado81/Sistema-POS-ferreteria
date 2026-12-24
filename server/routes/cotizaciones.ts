@@ -2,13 +2,16 @@ import { Router } from 'express';
 import { requireAuth } from '../lib/auth';
 import { CANTIDAD_INVALIDA, esCantidad } from '../lib/cantidades';
 import { consultar, consultarUna } from '../lib/db';
-import { esFechaValida } from '../lib/fechas';
+import { esFechaValida, fechaChile, sumarDias } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
 
 const router = Router();
 
 type Payload = Record<string, any>;
 type Row = Record<string, any>;
+
+// Más tiempo sería congelar los precios.
+const DIAS_MAXIMOS = 90;
 
 // `venta_id` queda vacío si la venta se anuló: la cotización se puede volver a usar.
 const SELECT_COTIZACIONES = `
@@ -88,6 +91,9 @@ function validarCotizacion(payload: Payload): void {
     throw createHttpError(400, 'El tipo de precio debe ser minorista o mayorista');
   }
   if (!esFechaValida(payload.vence)) throw createHttpError(400, 'La fecha de vencimiento no es válida');
+  if (payload.vence > sumarDias(fechaChile(), DIAS_MAXIMOS)) {
+    throw createHttpError(400, `Una cotización puede valer hasta ${DIAS_MAXIMOS} días`);
+  }
   // PostgreSQL acepta NaN como número.
   for (const monto of [payload.descuentoValor, payload.totalEsperado]) {
     if (monto != null && !Number.isFinite(Number(monto))) {

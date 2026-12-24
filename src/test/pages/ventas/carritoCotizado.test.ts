@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { carritoDeCotizacion, precioEnVenta } from '@/pages/ventas/carritoCotizado';
+import { carritoDeCotizacion, lineasEnVenta } from '@/pages/ventas/carritoCotizado';
 import { mockProductos } from '@/mock/productos';
 import { cotizacion } from '../cotizaciones/cotizacionPrueba';
 
@@ -15,17 +15,23 @@ it('carga productos, cantidades, tipo de precio y descuento', () => {
   expect(carrito.cotizacion).toMatchObject({ id: 'q1', numero: 12, faltan: [] });
 });
 
-it('mientras vale, respeta el precio cotizado solo en lo cotizado y con su tipo de precio', () => {
+it('mientras vale, respeta el precio cotizado solo en la cantidad cotizada y con su tipo de precio', () => {
   const { cotizacion: c } = carritoDeCotizacion(cotizacion, [martillo, cable]);
-  expect(precioEnVenta(martillo, 'retail', c)).toBe(1000);
-  expect(precioEnVenta(martillo, 'wholesale', c)).toBe(900);
-  expect(precioEnVenta({ ...martillo, id: 'otro' }, 'retail', c)).toBe(1200);
-  expect(precioEnVenta(martillo, 'retail', null)).toBe(1200);
+  const cotizada = (cantidad: number) => ({ cantidad, precio: 1000, cotizada: true });
+  const deHoy = (cantidad: number, precio: number) => ({ cantidad, precio, cotizada: false });
+  expect(lineasEnVenta(martillo, 1, 'retail', c)).toEqual([cotizada(1)]);
+  expect(lineasEnVenta(martillo, 2, 'retail', c)).toEqual([cotizada(2)]);
+  expect(lineasEnVenta(martillo, 5, 'retail', c)).toEqual([cotizada(2), deHoy(3, 1200)]);
+  expect(lineasEnVenta(martillo, 2, 'wholesale', c)).toEqual([deHoy(2, 900)]);
+  expect(lineasEnVenta({ ...martillo, id: 'otro' }, 2, 'retail', c)).toEqual([deHoy(2, 1200)]);
+  expect(lineasEnVenta(martillo, 2, 'retail', null)).toEqual([deHoy(2, 1200)]);
+  // 2,7 − 2,5 no da 0,2 justo en JavaScript.
+  expect(lineasEnVenta(cable, 2.7, 'retail', c).map((l) => l.cantidad)).toEqual([2.5, 0.2]);
 });
 
 it('vencida, usa los precios de hoy y no trae el descuento', () => {
   const carrito = carritoDeCotizacion(vencida, [martillo, cable]);
-  expect(precioEnVenta(martillo, 'retail', carrito.cotizacion)).toBe(1200);
+  expect(lineasEnVenta(martillo, 2, 'retail', carrito.cotizacion)).toEqual([{ cantidad: 2, precio: 1200, cotizada: false }]);
   expect(carrito.descuento).toEqual({ tipo: 'none', valor: 0 });
 });
 

@@ -114,6 +114,33 @@ describe('pasar una cotización a venta', () => {
     expect(screen.queryByText(/Cotización N° 12/)).not.toBeInTheDocument();
   });
 
+  it('lo que se agrega se cobra al precio de hoy y sin el descuento de la cotización', async () => {
+    abrir('/cotizaciones');
+    await pasarAVenta({ descuentoTipo: 'percent', descuentoValor: 20 });
+    const martillos = screen.getByLabelText('Cantidad de Martillo');
+    await userEvent.clear(martillos);
+    await userEvent.type(martillos, '6');
+    expect(screen.getByText('2 a $1.000 cotizado y 4 a $1.200')).toBeInTheDocument();
+    expect(screen.getByText('Descuento 20% de lo cotizado')).toBeInTheDocument();
+    // 2 × 1.000 + 4 × 1.200 + 2,5 × 500 = 8.050, menos el 20% de 3.250.
+    expect(await cobrar()).toMatchObject({ totalEsperado: 7400, descuentoTipo: 'percent', descuentoValor: 20 });
+  });
+
+  it('si un administrador cambia el descuento, es sobre toda la venta', async () => {
+    vi.mocked(getSesion).mockResolvedValue({ id: 'u1', usuario: 'ana', nombre: 'Ana', rol: 'admin' });
+    abrir('/cotizaciones');
+    await pasarAVenta({ descuentoTipo: 'percent', descuentoValor: 20 });
+    const martillos = screen.getByLabelText('Cantidad de Martillo');
+    await userEvent.clear(martillos);
+    await userEvent.type(martillos, '6');
+    await pulsar('Descuento');
+    expect(screen.getByText('$7.400', { selector: 'span.text-xl' })).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText('Descuento'));
+    await userEvent.type(screen.getByLabelText('Descuento'), '10');
+    await pulsar('Aplicar');
+    expect(await cobrar()).toMatchObject({ totalEsperado: 7245, descuentoValor: 10 });
+  });
+
   it('vencida, cobra los precios de hoy y muestra cuánto se había cotizado', async () => {
     abrir('/cotizaciones');
     await pasarAVenta({ estado: 'vencida' });

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import pg from 'pg';
 import { getRequiredEnv } from './env';
 import { createHttpError } from './http';
@@ -36,9 +37,29 @@ function traducirError(err: unknown) {
   return createHttpError(500, 'No se pudo consultar la base de datos');
 }
 
+const transaccion = new AsyncLocalStorage<pg.PoolClient>();
+
+// Todo lo que `tarea` consulte va en una sola transacción: se guarda completo o no se guarda nada.
+export async function enTransaccion<T>(tarea: () => Promise<T>): Promise<T> {
+  const conexion = await getPool().connect().catch((err) => {
+    throw traducirError(err);
+  });
+  try {
+    await conexion.query('begin');
+    const resultado = await transaccion.run(conexion, tarea);
+    await conexion.query('commit');
+    conexion.release();
+    return resultado;
+  } catch (err) {
+    // Si tampoco se puede deshacer, la conexión está rota: se descarta.
+    await conexion.query('rollback').then(() => conexion.release(), (roto) => conexion.release(roto));
+    throw err;
+  }
+}
+
 // Los valores van siempre en `params` ($1, $2...), nunca dentro del texto SQL.
 export async function consultar<T = Record<string, any>>(sql: string, params: unknown[] = []): Promise<T[]> {
-  const conexion = getPool();
+  const conexion = transaccion.getStore() ?? getPool();
   try {
     return (await conexion.query(sql, params)).rows as T[];
   } catch (err) {

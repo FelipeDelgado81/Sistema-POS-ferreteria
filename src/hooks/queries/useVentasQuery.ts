@@ -30,9 +30,11 @@ function actualizarTodo(qc: QueryClient) {
   }
 }
 
+const CALCULO_KEY = ['calculo-devolucion'];
+
 export function useCalculoDevolucion(id: string, payload: DevolucionForm, enabled: boolean) {
   return useQuery<DevolucionMontos>({
-    queryKey: ['calculo-devolucion', id, payload],
+    queryKey: [...CALCULO_KEY, id, payload],
     queryFn: () => calcularDevolucion(id, payload),
     enabled,
     // Depende de lo que ya se devolvió o abonó: no sirve uno guardado.
@@ -46,6 +48,8 @@ export function useDevolverProductos() {
   return useMutation({
     mutationFn: ({ id, ...payload }: DevolucionForm & { id: string }) => devolverProductos(id, payload),
     onSuccess: () => actualizarTodo(qc),
+    // Los montos pudieron cambiar.
+    onError: () => qc.invalidateQueries({ queryKey: CALCULO_KEY }),
   });
 }
 

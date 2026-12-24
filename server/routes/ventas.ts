@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
 import { CANTIDAD_INVALIDA, esCantidad } from '../lib/cantidades';
-import { consultar, consultarUna } from '../lib/db';
+import { consultar, consultarUna, enTransaccion } from '../lib/db';
 import { esFechaValida, finDiaChile, inicioDiaChile } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
+import { leerTexto } from '../lib/limites';
 
 const router = Router();
 
@@ -35,6 +36,11 @@ function validateVentaPayload(payload: Payload): void {
     }
   }
 
+  // En líneas separadas, cada una se redondearía por su lado: muchas de 0,001 no costarían nada.
+  if (new Set(payload.items.map((item: Payload) => item.productoId)).size < payload.items.length) {
+    throw createHttpError(400, 'Hay un producto repetido en la venta');
+  }
+
   // PostgreSQL acepta NaN como número: un descuento NaN dejaría el total en 0.
   for (const monto of [payload.descuentoValor, payload.montoRecibido, payload.montoTarjeta, payload.totalEsperado]) {
     if (monto != null && !Number.isFinite(Number(monto))) {
@@ -44,7 +50,8 @@ function validateVentaPayload(payload: Payload): void {
 }
 
 // Un vendedor no descuenta, pero sí cobra el descuento que un administrador dejó en
-// una cotización: mientras valga, y si el cliente se lleva al menos todo lo cotizado.
+// una cotización: mientras valga, y si el cliente se lleva al menos todo lo cotizado. Lo que
+// agregue se cobra completo (ver `procesar_venta`).
 async function descuentoCotizado(payload: Payload): Promise<boolean> {
   if (!payload.cotizacionId) return false;
   const items = payload.items.map((item: Payload) => ({ producto_id: item.productoId, cantidad: item.cantidad }));
@@ -238,7 +245,7 @@ router.post(
   requireAuth,
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const motivo = String(req.body?.motivo || '').trim() || null;
+    const motivo = leerTexto(req.body?.motivo);
 
     await consultar('select anular_venta($1, $2, $3, $4, $5)', [
       req.params.id,
@@ -266,22 +273,20 @@ function leerDevolucion(payload: Payload): [string, string] {
   return [JSON.stringify(items), payload.medio];
 }
 
+const MONTOS = ['monto', 'efectivo', 'otro', 'deuda'] as const;
+
+async function calcularDevolucion(ventaId: unknown, pedido: [string, string]) {
+  const [fila] = await consultar('select * from calcular_devolucion($1, $2, $3)', [ventaId, ...pedido]);
+  return Object.fromEntries(MONTOS.map((campo) => [campo, Number(fila[campo])]));
+}
+
 // Cuánto hay que devolver, para mostrarlo antes de confirmar. No guarda nada.
 router.post(
   '/:id/devolver/calcular',
   requireAuth,
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const [fila] = await consultar('select * from calcular_devolucion($1, $2, $3)', [
-      req.params.id,
-      ...leerDevolucion(req.body),
-    ]);
-    res.status(200).json({
-      monto: Number(fila.monto),
-      efectivo: Number(fila.efectivo),
-      otro: Number(fila.otro),
-      deuda: Number(fila.deuda),
-    });
+    res.status(200).json(await calcularDevolucion(req.params.id, leerDevolucion(req.body)));
   }),
 );
 
@@ -290,13 +295,24 @@ router.post(
   requireAuth,
   requireAdmin,
   asyncHandler(async (req, res) => {
-    await consultar('select devolver_productos($1, $2, $3, $4, $5, $6)', [
-      req.params.id,
-      ...leerDevolucion(req.body),
-      String(req.body.motivo || '').trim() || null,
-      req.user?.id,
-      req.user?.name,
-    ]);
+    const { id } = req.params;
+    const pedido = leerDevolucion(req.body);
+    const motivo = leerTexto(req.body.motivo);
+    // Lo que mostró la pantalla: es la plata que se va a entregar.
+    const esperado = req.body.esperado as Payload | undefined;
+
+    await enTransaccion(async () => {
+      if (esperado) {
+        await consultar('select 1 from ventas where id = $1 for update', [id]);
+        const montos = await calcularDevolucion(id, pedido);
+        if (MONTOS.some((campo) => montos[campo] !== esperado[campo])) {
+          throw createHttpError(409, 'Los montos cambiaron mientras tanto. Revísalos antes de confirmar');
+        }
+      }
+      await consultar('select devolver_productos($1, $2, $3, $4, $5, $6)', [
+        id, ...pedido, motivo, req.user?.id, req.user?.name,
+      ]);
+    });
     res.status(200).json(await buscarVenta(req.params.id));
   }),
 );

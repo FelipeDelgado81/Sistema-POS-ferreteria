@@ -119,6 +119,7 @@ describe('devolver productos', () => {
     await waitFor(() =>
       expect(devolverProductos).toHaveBeenCalledWith('v1', {
         items: [{ detalleId: 'd1', cantidad: 1 }], medio: 'efectivo', motivo: 'Fallado',
+        esperado: { monto: 1000, efectivo: 1000, otro: 0, deuda: 0 },
       }),
     );
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirmar devolución' })).not.toBeInTheDocument());
@@ -149,6 +150,8 @@ describe('devolver productos', () => {
     await waitFor(() => expect(boton()).toBeEnabled());
     await userEvent.click(boton());
     expect(await screen.findByRole('alert')).toHaveTextContent('la caja de hoy tiene que estar abierta');
+    // Los montos pudieron cambiar: se vuelven a pedir.
+    await waitFor(() => expect(calcularDevolucion).toHaveBeenCalledTimes(2));
     expect(boton()).toBeInTheDocument();
   });
 

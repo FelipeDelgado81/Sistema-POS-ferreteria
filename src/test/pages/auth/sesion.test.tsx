@@ -62,20 +62,25 @@ describe('sesión', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Usuario o contraseña incorrectos');
   });
 
-  it('si la sesión vence mientras se usa, vuelve al ingreso', async () => {
+  it('si la sesión vence mientras se usa, vuelve al ingreso y borra los datos de quien estaba', async () => {
     red.mockImplementation((ruta) => (ruta === 'get /sesion' ? [200, ana] : [401, { error: 'Inicia sesión' }]));
+    queryClient.setQueryData(['clientes'], [{ id: 'c1' }]);
     abrir('/proveedores');
     expect(await screen.findByLabelText('Usuario')).toBeInTheDocument();
+    expect(queryClient.getQueryData(['clientes'])).toBeUndefined();
   });
 
   it('al salir borra los datos guardados en la pantalla', async () => {
     red.mockImplementation((ruta) => [200, ruta === 'get /sesion' ? ana : []]);
     abrir('/proveedores');
     await waitFor(() => expect(queryClient.getQueryData(['proveedores'])).toEqual([]));
+    // Lo último que se guardó, como la contraseña de un usuario nuevo.
+    await queryClient.getMutationCache().build(queryClient, { mutationFn: async () => null }).execute({ password: 'secreta-1' });
     await userEvent.click(screen.getByTitle('Cerrar sesión'));
     expect(await screen.findByLabelText('Usuario')).toBeInTheDocument();
     expect(red).toHaveBeenCalledWith('delete /sesion');
     expect(queryClient.getQueryData(['proveedores'])).toBeUndefined();
+    expect(queryClient.getMutationCache().getAll()).toEqual([]);
   });
 
   it('un vendedor no ve ni abre Usuarios', async () => {

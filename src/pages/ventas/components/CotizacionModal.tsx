@@ -10,6 +10,8 @@ import ElegirCliente from './ElegirCliente';
 import { CAMPO, PRINCIPAL, SECUNDARIO } from './estilos';
 
 const DIAS_VALIDEZ = 15;
+// El mismo límite que en server/routes/cotizaciones.ts.
+const DIAS_MAXIMOS = 90;
 
 function enDias(dias: number): string {
   const fecha = new Date();
@@ -90,6 +92,7 @@ export default function CotizacionModal({ carrito, onClose, onGuardada }: Cotiza
               type="date"
               required
               min={enDias(0)}
+              max={enDias(DIAS_MAXIMOS)}
               value={vence}
               onChange={(e) => setVence(e.target.value)}
               className={CAMPO}

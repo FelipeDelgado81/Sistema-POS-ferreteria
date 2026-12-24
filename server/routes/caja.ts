@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
-import { consultar, consultarUna } from '../lib/db';
+import { consultar, consultarUna, enTransaccion } from '../lib/db';
 import { fechaChile } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
+import { exigirMontoRazonable, leerTexto } from '../lib/limites';
 
 const router = Router();
 
@@ -11,7 +12,7 @@ type Payload = Record<string, any>;
 
 // `fecha` va como texto: es un día del calendario, sin hora ni zona horaria.
 const COLUMNAS = `
-  id, fecha::text, estado, fondo_inicial, efectivo_fisico, diferencia, created_at, closed_at
+  id, fecha::text, estado, fondo_inicial, efectivo_fisico, diferencia, created_at, closed_at, abierta_por, cerrada_por
 `;
 
 const MAX_CIERRES = 90;
@@ -126,7 +127,7 @@ async function buildCajaActual(cajaRow: Row | null) {
       tipo: 'apertura' as const,
       descripcion: 'Fondo Fijo Inicial',
       monto: fondoInicial,
-      usuario: '',
+      usuario: cajaRow.abierta_por || '',
     },
     ...cobros.map(({ tipo, monto, venta }) => ({
       hora: venta.fecha as Date,
@@ -176,6 +177,7 @@ async function buildCajaActual(cajaRow: Row | null) {
     diferencia: cajaRow.diferencia != null ? Number(cajaRow.diferencia) : null,
     abiertaAt: cajaRow.created_at,
     cerradaAt: cajaRow.closed_at,
+    cerradaPor: cajaRow.cerrada_por,
     lineas,
   };
 }
@@ -196,6 +198,18 @@ async function fetchCajaPendiente(): Promise<Row | null> {
 
 const buscarCaja = (id: unknown) =>
   consultarUna(`select ${COLUMNAS} from caja_diaria where id = $1`, [id], 'Caja no encontrada');
+
+// Hasta que termine la transacción, nadie más vende con esta caja, la mueve ni la cierra.
+async function bloquearCaja(id: string | undefined): Promise<Row | null> {
+  const [caja] = await consultar(`select ${COLUMNAS} from caja_diaria where id = $1 for update`, [id ?? null]);
+  return caja ?? null;
+}
+
+function exigirAbierta(caja: Row | null): Row {
+  if (!caja) throw createHttpError(409, 'No hay una caja abierta hoy');
+  if (caja.estado !== 'abierta') throw createHttpError(409, 'La caja ya fue cerrada');
+  return caja;
+}
 
 router.use(requireAuth);
 
@@ -259,6 +273,7 @@ router.post(
     if (!Number.isFinite(fondoInicial) || fondoInicial < 0) {
       throw createHttpError(400, 'El fondo inicial debe ser un monto válido');
     }
+    exigirMontoRazonable(fondoInicial);
 
     const existente = await fetchCajaHoy();
     if (existente) {
@@ -272,8 +287,8 @@ router.post(
     }
 
     const [caja] = await consultar(
-      `insert into caja_diaria (fondo_inicial) values ($1) returning ${COLUMNAS}`,
-      [fondoInicial],
+      `insert into caja_diaria (fondo_inicial, abierta_por) values ($1, $2) returning ${COLUMNAS}`,
+      [fondoInicial, req.user?.name],
     );
 
     res.status(201).json(await buildCajaActual(caja));
@@ -292,25 +307,17 @@ router.post(
     if (!Number.isFinite(monto) || monto <= 0) {
       throw createHttpError(400, 'El monto debe ser mayor a cero');
     }
+    exigirMontoRazonable(monto);
+    const descripcion = leerTexto(payload.descripcion);
 
-    const caja = await fetchCajaHoy();
-    if (!caja) {
-      throw createHttpError(409, 'No hay una caja abierta hoy');
-    }
-    if (caja.estado !== 'abierta') {
-      throw createHttpError(409, 'La caja ya fue cerrada');
-    }
-
-    await consultar(
-      'insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario) values ($1, $2, $3, $4, $5)',
-      [
-        caja.id,
-        payload.tipo,
-        monto,
-        String(payload.descripcion || '').trim() || null,
-        req.user?.name,
-      ],
-    );
+    const caja = await enTransaccion(async () => {
+      const abierta = exigirAbierta(await bloquearCaja((await fetchCajaHoy())?.id));
+      await consultar(
+        'insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario) values ($1, $2, $3, $4, $5)',
+        [abierta.id, payload.tipo, monto, descripcion, req.user?.name],
+      );
+      return abierta;
+    });
 
     res.status(201).json(await buildCajaActual(caja));
   }),
@@ -326,37 +333,38 @@ router.post(
       throw createHttpError(400, 'El efectivo físico debe ser un monto válido');
     }
 
-    // Con `cajaId` se cierra una de otro día que quedó abierta.
-    const cajaRow = payload.cajaId ? await buscarCaja(payload.cajaId) : await fetchCajaHoy();
-    if (!cajaRow) {
-      throw createHttpError(409, 'No hay una caja abierta hoy');
-    }
-    if (cajaRow.estado !== 'abierta') {
-      throw createHttpError(409, 'La caja ya fue cerrada');
-    }
+    exigirMontoRazonable(efectivoFisico);
 
-    const estado = await buildCajaActual(cajaRow);
-    const efectivoEsperado = estado!.efectivoEsperado;
-    const diferencia = efectivoFisico - efectivoEsperado;
+    const actualizada = await enTransaccion(async () => {
+      // Con `cajaId` se cierra una de otro día que quedó abierta.
+      const { id } = (payload.cajaId ? await buscarCaja(payload.cajaId) : await fetchCajaHoy()) ?? {};
+      const cajaRow = exigirAbierta(await bloquearCaja(id));
 
-    const [actualizada] = await consultar(
-      `update caja_diaria
-       set estado = 'cerrada', ventas_efectivo = $2, ventas_tarjeta = $3, ingresos = $4, retiros = $5,
-           efectivo_esperado = $6, efectivo_fisico = $7, diferencia = $8, ventas_transferencia = $9, closed_at = now()
-       where id = $1
-       returning ${COLUMNAS}`,
-      [
-        cajaRow.id,
-        estado!.ventasEfectivo,
-        estado!.ventasTarjeta,
-        estado!.ingresos,
-        estado!.retiros,
-        efectivoEsperado,
-        efectivoFisico,
-        diferencia,
-        estado!.ventasTransferencia,
-      ],
-    );
+      const estado = (await buildCajaActual(cajaRow))!;
+      const [cerrada] = await consultar(
+        // `clock_timestamp` y no `now`, que es la hora en que partió la transacción: una venta
+        // que terminó mientras esta esperaba quedaría después del cierre.
+        `update caja_diaria
+         set estado = 'cerrada', ventas_efectivo = $2, ventas_tarjeta = $3, ingresos = $4, retiros = $5,
+             efectivo_esperado = $6, efectivo_fisico = $7, diferencia = $8, ventas_transferencia = $9,
+             closed_at = clock_timestamp(), cerrada_por = $10
+         where id = $1
+         returning ${COLUMNAS}`,
+        [
+          cajaRow.id,
+          estado.ventasEfectivo,
+          estado.ventasTarjeta,
+          estado.ingresos,
+          estado.retiros,
+          estado.efectivoEsperado,
+          efectivoFisico,
+          efectivoFisico - estado.efectivoEsperado,
+          estado.ventasTransferencia,
+          req.user?.name,
+        ],
+      );
+      return cerrada;
+    });
 
     res.status(200).json(await buildCajaActual(actualizada));
   }),
@@ -374,7 +382,7 @@ router.post(
 
     const [actualizada] = await consultar(
       `update caja_diaria
-       set estado = 'abierta', efectivo_fisico = null, diferencia = null, closed_at = null
+       set estado = 'abierta', efectivo_fisico = null, diferencia = null, closed_at = null, cerrada_por = null
        where id = $1
        returning ${COLUMNAS}`,
       [caja.id],

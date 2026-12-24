@@ -154,6 +154,8 @@ export interface DevolucionForm {
   items: { detalleId: string; cantidad: number }[];
   medio: MedioAbono;
   motivo?: string;
+  // Los montos que se mostraron. Si ya son otros, no se guarda.
+  esperado?: DevolucionMontos;
 }
 
 export interface DevolucionMontos {
@@ -495,6 +497,7 @@ export interface CajaActual {
   diferencia: number | null;
   abiertaAt: string;
   cerradaAt: string | null;
+  cerradaPor: string | null;
   lineas: CajaLinea[];
 }
 

@@ -54,7 +54,7 @@ export default function DevolverModal({ venta, onClose }: DevolverModalProps) {
   const handleSubmit = (e: { preventDefault(): void }) => {
     e.preventDefault();
     if (!listo || !calculo.data || devolver.isPending) return;
-    devolver.mutate({ id: venta.id, ...pedido, motivo: motivo.trim() || undefined }, { onSuccess: onClose });
+    devolver.mutate({ id: venta.id, ...pedido, motivo: motivo.trim() || undefined, esperado: calculo.data }, { onSuccess: onClose });
   };
 
   return (

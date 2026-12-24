@@ -9,6 +9,9 @@ class Pool {
   query(sql: string, params: unknown[] = []) {
     return base.db.query(sql, params);
   }
+  async connect() {
+    return { query: this.query, release() {} };
+  }
 }
 
 export default { Pool };

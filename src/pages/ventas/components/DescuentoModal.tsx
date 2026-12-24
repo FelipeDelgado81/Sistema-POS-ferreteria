@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import Modal from '@/components/shared/Modal';
 import { leerDecimal } from '@/lib/cantidades';
-import { clp, leerPesos, montoDescuento } from '@/lib/montos';
+import { clp, leerPesos } from '@/lib/montos';
 import type { Descuento } from '@/types';
 
 function leerDescuento(tipo: Descuento['tipo'], texto: string, subtotal: number): number {
@@ -16,16 +16,18 @@ function leerDescuento(tipo: Descuento['tipo'], texto: string, subtotal: number)
 
 interface DescuentoModalProps {
   subtotal: number;
+  // Cuánto rebaja un descuento en esta venta.
+  descontar: (descuento: Descuento) => number;
   actual: Descuento;
   onClose: () => void;
   onAplicar: (descuento: Descuento) => void;
 }
 
-export default function DescuentoModal({ subtotal, actual, onClose, onAplicar }: DescuentoModalProps) {
+export default function DescuentoModal({ subtotal, descontar, actual, onClose, onAplicar }: DescuentoModalProps) {
   const [tipo, setTipo] = useState<'percent' | 'fixed'>(actual.tipo === 'fixed' ? 'fixed' : 'percent');
   const [texto, setTexto] = useState(actual.valor > 0 ? actual.valor.toLocaleString('es-CL') : '');
   const valor = leerDescuento(tipo, texto, subtotal);
-  const monto = montoDescuento(subtotal, tipo, valor);
+  const monto = descontar({ tipo, valor });
 
   const handleSubmit = (e: { preventDefault(): void }) => {
     e.preventDefault();

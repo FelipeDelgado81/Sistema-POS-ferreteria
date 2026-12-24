@@ -27,7 +27,7 @@ const datos: PanelData = {
 const caja: CajaActual = {
   id: 'c', fecha: '2026-12-23', estado: 'abierta', fondoInicial: 1000, ventasEfectivo: 500, ventasTarjeta: 0,
   ventasTransferencia: 0, ventasFiado: 0, abonosTarjeta: 0, abonosTransferencia: 0, ingresos: 0, retiros: 0, efectivoEsperado: 71500, efectivoFisico: null,
-  diferencia: null, abiertaAt: '2026-12-23T13:00:00Z', cerradaAt: null, lineas: [],
+  diferencia: null, abiertaAt: '2026-12-23T13:00:00Z', cerradaAt: null, cerradaPor: null, lineas: [],
 };
 
 const abrir = () =>

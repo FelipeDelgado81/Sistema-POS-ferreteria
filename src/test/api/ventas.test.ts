@@ -120,8 +120,10 @@ describe('POST /api/ventas', () => {
     ['tipo de precio desconocido', { tipoPrecio: 'regalo' }, 'El tipo de precio debe ser minorista o mayorista'],
     ['fiado sin cliente', { medioPago: 'fiado' }, 'Una venta fiada necesita un cliente'],
     ['sin productos', { items: [] }, 'La venta debe tener al menos un producto'],
-    ['cantidad con 4 decimales', { items: [{ productoId: 'p', cantidad: 1.2345 }] }, 'La cantidad debe ser mayor a cero, con hasta 3 decimales'],
-    ['cantidad que no es número', { items: [{ productoId: 'p', cantidad: '2' }] }, 'La cantidad debe ser mayor a cero, con hasta 3 decimales'],
+    ['cantidad con 4 decimales', { items: [{ productoId: 'p', cantidad: 1.2345 }] }, 'La cantidad debe ser mayor a cero y menor a un millón, con hasta 3 decimales'],
+    ['cantidad que no es número', { items: [{ productoId: 'p', cantidad: '2' }] }, 'La cantidad debe ser mayor a cero y menor a un millón, con hasta 3 decimales'],
+    ['cantidad enorme', { items: [{ productoId: 'p', cantidad: 1_000_000 }] }, 'La cantidad debe ser mayor a cero y menor a un millón, con hasta 3 decimales'],
+    ['un producto repetido', { items: [1, 2].map(() => ({ productoId: 'p', cantidad: 1 })) }, 'Hay un producto repetido en la venta'],
     ['total distinto', { totalEsperado: 1 }, 'Los precios cambiaron. Revisa el total antes de cobrar'],
     ['total que no es número', { totalEsperado: 'x' }, 'Los montos de la venta deben ser números válidos'],
     ['monto con tarjeta que no es número', { medioPago: 'mixto', montoTarjeta: 'x' }, 'Los montos de la venta deben ser números válidos'],
@@ -138,6 +140,15 @@ describe('POST /api/ventas', () => {
     await usarRol('admin');
     const res = await vender({ descuentoTipo: 'percent', descuentoValor: 'x', totalEsperado: undefined });
     expect(res.status).toBe(400);
+    expect(await base.contar('ventas')).toBe(0);
+  });
+
+  it('rechaza una venta por un total que solo puede ser un error', async () => {
+    const res = await vender({
+      items: [{ productoId, cantidad: 200_000, sinStock: true }], medioPago: 'tarjeta', totalEsperado: undefined, montoRecibido: undefined,
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('El total no puede pasar de $99.999.999. Revisa las cantidades');
     expect(await base.contar('ventas')).toBe(0);
   });
 
@@ -246,6 +257,17 @@ describe('devolver un producto', () => {
     expect((await llamar('get', '/caja/actual')).body).toMatchObject({ ventasEfectivo: 1800, retiros: 900, efectivoEsperado: 900 });
   });
 
+  it('no la guarda si los montos ya no son los que se mostraron', async () => {
+    const { id } = (await vender()).body;
+    await usarRol('admin');
+    const visto = (await llamar('post', `/ventas/${id}/devolver/calcular`, await pedido(id))).body;
+    const res = await llamar('post', `/ventas/${id}/devolver`, await pedido(id, { esperado: { ...visto, efectivo: 500 } }));
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('Los montos cambiaron mientras tanto. Revísalos antes de confirmar');
+    expect(await stock()).toBe(8);
+    expect((await llamar('post', `/ventas/${id}/devolver`, await pedido(id, { esperado: visto }))).status).toBe(200);
+  });
+
   it('ofrece devolver a la tarjeta solo si se pagó con tarjeta', async () => {
     const { id } = (await vender({ medioPago: 'mixto', montoTarjeta: 500, montoRecibido: undefined })).body;
     expect((await detalle(id)).mediosDevolucion).toEqual(['efectivo', 'tarjeta']);
@@ -264,7 +286,7 @@ describe('devolver un producto', () => {
 
   it.each([
     [{ items: [] }, 'Elige al menos un producto para devolver'],
-    [{ items: [{ detalleId: NO_EXISTE, cantidad: 'x' }] }, 'La cantidad debe ser mayor a cero, con hasta 3 decimales'],
+    [{ items: [{ detalleId: NO_EXISTE, cantidad: 'x' }] }, 'La cantidad debe ser mayor a cero y menor a un millón, con hasta 3 decimales'],
     [{ medio: 'fiado' }, 'Se devuelve en efectivo, a la tarjeta o por transferencia'],
   ])('rechaza %j', async (cambios, mensaje) => {
     const { id } = (await vender()).body;

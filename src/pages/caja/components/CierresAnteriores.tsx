@@ -93,6 +93,7 @@ function DetalleCierre({ cierre, onClose }: { cierre: CierreCaja; onClose: () =>
             ))}
           </dl>
           <p className={cn('font-semibold', colorDiferencia(cierre.diferencia))}>{textoDiferencia(cierre.diferencia)}</p>
+          {caja.cerradaPor && <p>La cerró {caja.cerradaPor}</p>}
           <ul className="divide-y divide-slate-100 border-t border-slate-200">
             {caja.lineas.map((l, i) => (
               <li key={i} className="flex justify-between gap-3 py-2">

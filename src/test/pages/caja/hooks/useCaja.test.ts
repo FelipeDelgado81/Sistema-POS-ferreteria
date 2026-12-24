@@ -32,6 +32,7 @@ const cajaAbierta: CajaActual = {
   diferencia: null,
   abiertaAt: '2026-05-23T08:00:00.000Z',
   cerradaAt: null,
+  cerradaPor: null,
   lineas: [],
 };
 

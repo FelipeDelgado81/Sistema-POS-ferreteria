@@ -90,11 +90,12 @@ describe('guardar una cotización', () => {
   it.each([
     ['sin productos', { items: [] }, 'La cotización debe tener al menos un producto'],
     ['un producto repetido', () => ({ items: [1, 2].map(() => ({ productoId: martillo, cantidad: 1 })) }), 'Hay un producto repetido en la cotización'],
-    ['cantidad inválida', () => ({ items: [{ productoId: martillo, cantidad: 0 }] }), 'La cantidad debe ser mayor a cero, con hasta 3 decimales'],
+    ['cantidad inválida', () => ({ items: [{ productoId: martillo, cantidad: 0 }] }), 'La cantidad debe ser mayor a cero y menor a un millón, con hasta 3 decimales'],
     ['media unidad', () => ({ items: [{ productoId: martillo, cantidad: 1.5 }], totalEsperado: undefined }), '"Martillo" se maneja en unidades enteras'],
     ['tipo de precio desconocido', { tipoPrecio: 'regalo' }, 'El tipo de precio debe ser minorista o mayorista'],
     ['una fecha que no existe', { vence: '2026-02-31' }, 'La fecha de vencimiento no es válida'],
     ['una fecha pasada', { vence: sumarDias(HOY, -1) }, 'La fecha de vencimiento ya pasó'],
+    ['una validez demasiado larga', { vence: sumarDias(HOY, 91) }, 'Una cotización puede valer hasta 90 días'],
     ['total distinto', { totalEsperado: 1 }, 'Los precios cambiaron. Revisa el total antes de cotizar'],
     ['total que no es número', { totalEsperado: 'x' }, 'Los montos de la cotización deben ser números válidos'],
   ])('rechaza: %s', async (_caso, cambios, mensaje) => {
@@ -172,6 +173,18 @@ describe('vender una cotización', () => {
     expect(await total(res.body.id)).toBe(2500);
   });
 
+  it('lo que pasa de la cantidad cotizada se cobra al precio de hoy, en otra línea', async () => {
+    const { id } = (await cotizar()).body;
+    await subirPrecio();
+    const res = await vender(id, { items: [{ productoId: martillo, cantidad: 5 }, { productoId: cable, cantidad: 1 }], totalEsperado: 6100 });
+    expect(res.status).toBe(201);
+    const { items } = (await llamar('get', `/ventas/${res.body.id}`)).body;
+    const lineas = items.map((i: { cantidad: number; precioUnitario: number; total: number }) => [i.cantidad, i.precioUnitario, i.total]);
+    expect(lineas).toEqual(expect.arrayContaining([[2, 1000, 2000], [3, 1200, 3600], [1, 500, 500]]));
+    expect(lineas).toHaveLength(3);
+    expect(await base.filas('select stock::float as s from productos order by codigo_barra')).toEqual([{ s: 5 }, { s: 9 }]);
+  });
+
   it('con el otro tipo de precio se cobra el de hoy', async () => {
     const { id } = (await cotizar()).body;
     const res = await vender(id, { tipoPrecio: 'mayorista' });
@@ -225,6 +238,30 @@ describe('vender una cotización', () => {
       const res = await vender(id, { ...descuento, totalEsperado: 2250 });
       expect(res.status).toBe(201);
       expect(await total(res.body.id)).toBe(2250);
+    });
+
+    it('lo agregado se cobra completo: el descuento es solo por lo cotizado', async () => {
+      await usarRol('admin');
+      const { id: conPorcentaje } = (await cotizar({ descuentoTipo: 'percent', descuentoValor: 20, totalEsperado: 2600 })).body;
+      await usarRol('seller');
+      const items = [{ productoId: martillo, cantidad: 6 }, { productoId: cable, cantidad: 2.5 }];
+      const res = await vender(conPorcentaje, { descuentoTipo: 'percent', descuentoValor: 20, items, totalEsperado: 6600 });
+      expect(res.status).toBe(201);
+      expect((await llamar('get', `/ventas/${res.body.id}`)).body).toMatchObject({ subtotal: 7250, descuentoMonto: 650, total: 6600 });
+    });
+
+    it('un descuento fijo mayor que lo cotizado no crece al agregar productos', async () => {
+      await base.filas('update cotizaciones set descuento_valor = 9000, descuento_monto = subtotal, total = 0 where id = $1', [id]);
+      const items = [{ productoId: martillo, cantidad: 6 }, { productoId: cable, cantidad: 2.5 }];
+      const res = await vender(id, { descuentoTipo: 'fixed', descuentoValor: 9000, items });
+      expect(await total(res.body.id)).toBe(4000);
+    });
+
+    it('si un administrador pone otro descuento, es sobre toda la venta', async () => {
+      await usarRol('admin');
+      const items = [{ productoId: martillo, cantidad: 6 }, { productoId: cable, cantidad: 2.5 }];
+      const res = await vender(id, { descuentoTipo: 'percent', descuentoValor: 10, items });
+      expect(await total(res.body.id)).toBe(6525);
     });
 
     it.each([

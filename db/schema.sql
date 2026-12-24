@@ -188,18 +188,21 @@ create table if not exists abonos_fiados (
 create table if not exists caja_diaria (
   id uuid primary key default gen_random_uuid(),
   fecha date not null unique default (now() at time zone 'America/Santiago')::date,
-  fondo_inicial numeric(12, 2) not null default 0 check (fondo_inicial >= 0),
-  ventas_efectivo numeric(12, 2) not null default 0 check (ventas_efectivo >= 0),
-  ventas_tarjeta numeric(12, 2) not null default 0,
-  ventas_transferencia numeric(12, 2) not null default 0,
-  ingresos numeric(12, 2) not null default 0 check (ingresos >= 0),
-  retiros numeric(12, 2) not null default 0 check (retiros >= 0),
-  efectivo_esperado numeric(12, 2) not null default 0,
-  efectivo_fisico numeric(12, 2),
-  diferencia numeric(12, 2),
+  -- Más anchos que los montos que suman, para que el cierre siempre se pueda guardar.
+  fondo_inicial numeric(18, 2) not null default 0 check (fondo_inicial >= 0),
+  ventas_efectivo numeric(18, 2) not null default 0 check (ventas_efectivo >= 0),
+  ventas_tarjeta numeric(18, 2) not null default 0,
+  ventas_transferencia numeric(18, 2) not null default 0,
+  ingresos numeric(18, 2) not null default 0 check (ingresos >= 0),
+  retiros numeric(18, 2) not null default 0 check (retiros >= 0),
+  efectivo_esperado numeric(18, 2) not null default 0,
+  efectivo_fisico numeric(18, 2),
+  diferencia numeric(18, 2),
   estado text not null default 'abierta' check (estado in ('abierta', 'cerrada')),
   created_at timestamptz not null default now(),
-  closed_at timestamptz
+  closed_at timestamptz,
+  abierta_por text,
+  cerrada_por text
 );
 
 create table if not exists movimientos_caja (
@@ -433,8 +436,15 @@ declare
   v_producto productos%rowtype;
   v_venta_id uuid;
   v_cantidad numeric;
-  v_precio_unitario numeric;
+  v_precio_hoy numeric;
+  v_precio_cotizado numeric;
+  v_cotizada numeric;
+  v_linea record;
+  v_lineas jsonb := '[]';
   v_subtotal numeric := 0;
+  -- La parte del subtotal que estaba en la cotización.
+  v_subtotal_cotizado numeric := 0;
+  v_base_descuento numeric;
   v_descuento_monto numeric := 0;
   v_total numeric := 0;
   v_en_efectivo numeric := 0;
@@ -513,27 +523,60 @@ begin
     end if;
 
     -- El precio sale siempre de la base, nunca de lo que envía el navegador.
-    v_precio_unitario := coalesce(
-      (select precio_unitario from detalle_cotizaciones where cotizacion_id = v_precios_de and producto_id = v_producto.id),
-      case p_tipo_precio
-        when 'mayorista' then v_producto.precio_venta_mayorista
-        else v_producto.precio_venta_minorista
-      end
-    );
+    v_precio_hoy := case p_tipo_precio
+      when 'mayorista' then v_producto.precio_venta_mayorista
+      else v_producto.precio_venta_minorista
+    end;
 
-    -- Un precio en cero es un dato que falta, no un regalo.
-    if v_precio_unitario <= 0 then
-      raise exception '"%" no tiene precio %', v_producto.nombre, p_tipo_precio;
-    end if;
+    -- El precio cotizado vale hasta la cantidad cotizada. Lo demás va en otra línea, al de hoy.
+    select precio_unitario, least(cantidad, v_cantidad) into v_precio_cotizado, v_cotizada
+    from detalle_cotizaciones
+    where cotizacion_id = v_precios_de and producto_id = v_producto.id;
+    v_cotizada := coalesce(v_cotizada, 0);
 
-    -- Cada línea se redondea al peso, igual que en la pantalla de venta.
-    v_subtotal := v_subtotal + round(v_cantidad * v_precio_unitario);
+    for v_linea in
+      select *
+      from (values (v_cotizada, v_precio_cotizado, true), (v_cantidad - v_cotizada, v_precio_hoy, false))
+        as l(cantidad, precio, cotizada)
+      where l.cantidad > 0
+    loop
+      -- Un precio en cero es un dato que falta, no un regalo.
+      if v_linea.precio <= 0 then
+        raise exception '"%" no tiene precio %', v_producto.nombre, p_tipo_precio;
+      end if;
+
+      -- Cada línea se redondea al peso, igual que en la pantalla de venta.
+      v_subtotal := v_subtotal + round(v_linea.cantidad * v_linea.precio);
+      if v_linea.cotizada then
+        v_subtotal_cotizado := v_subtotal_cotizado + round(v_linea.cantidad * v_linea.precio);
+      end if;
+      v_lineas := v_lineas || jsonb_build_object(
+        'producto_id', v_producto.id,
+        'cantidad', v_linea.cantidad,
+        'precio', v_linea.precio,
+        'sin_stock', coalesce((v_item->>'sin_stock')::boolean, false)
+      );
+    end loop;
   end loop;
 
+  -- Un total así solo puede ser un error al escribir la cantidad.
+  if v_subtotal > 99999999 then
+    raise exception 'El total no puede pasar de $99.999.999. Revisa las cantidades';
+  end if;
+
+  -- El descuento de la cotización es por lo cotizado, no por lo que se agregue después.
+  v_base_descuento := case
+    when v_precios_de is not null
+      and v_cotizacion.descuento_tipo = p_descuento_tipo
+      and v_cotizacion.descuento_valor = p_descuento_valor
+    then v_subtotal_cotizado
+    else v_subtotal
+  end;
+
   if p_descuento_tipo = 'percent' then
-    v_descuento_monto := round(v_subtotal * least(p_descuento_valor, 100) / 100);
+    v_descuento_monto := round(v_base_descuento * least(p_descuento_valor, 100) / 100);
   elsif p_descuento_tipo = 'fixed' then
-    v_descuento_monto := least(round(p_descuento_valor), v_subtotal);
+    v_descuento_monto := least(round(p_descuento_valor), v_base_descuento);
   end if;
 
   v_total := greatest(v_subtotal - v_descuento_monto, 0);
@@ -596,7 +639,7 @@ begin
   )
   returning id into v_venta_id;
 
-  for v_item in select * from jsonb_array_elements(p_items)
+  for v_item in select * from jsonb_array_elements(v_lineas)
   loop
     v_cantidad := (v_item->>'cantidad')::numeric;
 
@@ -605,17 +648,9 @@ begin
     where id = (v_item->>'producto_id')::uuid
     for update;
 
-    v_precio_unitario := coalesce(
-      (select precio_unitario from detalle_cotizaciones where cotizacion_id = v_precios_de and producto_id = v_producto.id),
-      case p_tipo_precio
-        when 'mayorista' then v_producto.precio_venta_mayorista
-        else v_producto.precio_venta_minorista
-      end
-    );
-
     -- Lo que falta en el stock se vende solo si quien atiende confirmó que lo tiene.
     v_sin_stock := greatest(v_cantidad - greatest(v_producto.stock, 0), 0);
-    if v_sin_stock > 0 and not coalesce((v_item->>'sin_stock')::boolean, false) then
+    if v_sin_stock > 0 and not (v_item->>'sin_stock')::boolean then
       raise exception 'Stock insuficiente para %', v_producto.nombre;
     end if;
 
@@ -636,9 +671,9 @@ begin
       v_venta_id,
       v_producto.id,
       v_cantidad,
-      v_precio_unitario,
+      (v_item->>'precio')::numeric,
       v_producto.precio_compra,
-      round(v_cantidad * v_precio_unitario),
+      round(v_cantidad * (v_item->>'precio')::numeric),
       v_sin_stock
     );
   end loop;

@@ -21,7 +21,7 @@ export default function AvisoCotizacion({ cotizacion: c, onSoltar }: AvisoCotiza
       </div>
       <p className="text-xs mt-0.5">
         {vigente
-          ? `Se respetan sus precios hasta el ${dia(c.vence)}.`
+          ? `Se respetan sus precios hasta el ${dia(c.vence)}. Lo que agregues va al precio de hoy${c.descuento.tipo === 'none' ? '' : ' y sin su descuento'}.`
           : `Venció el ${dia(c.vence)}: se cobran los precios de hoy.`}
       </p>
       {c.faltan.length > 0 && <p className="text-xs mt-0.5">Ya no se vende: {c.faltan.join(', ')}.</p>}

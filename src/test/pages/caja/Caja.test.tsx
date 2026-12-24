@@ -24,7 +24,7 @@ const olvidada: CajaActual = {
   id: 'caja-vieja', fecha: '2026-05-20', estado: 'abierta', fondoInicial: 1000,
   ventasEfectivo: 500, ventasTarjeta: 0, ventasTransferencia: 0, ventasFiado: 0, abonosTarjeta: 0, abonosTransferencia: 0, ingresos: 0, retiros: 0,
   efectivoEsperado: 1500, efectivoFisico: null, diferencia: null,
-  abiertaAt: '2026-05-20T13:00:00Z', cerradaAt: null,
+  abiertaAt: '2026-05-20T13:00:00Z', cerradaAt: null, cerradaPor: null,
   lineas: [{ hora: '2026-05-20T15:00:00Z', tipo: 'venta_efectivo', descripcion: 'Venta #abc', monto: 500, usuario: 'Ana' }],
 };
 
@@ -66,12 +66,13 @@ it('el administrador revisa un cierre anterior', async () => {
   vi.mocked(getCierresCaja).mockResolvedValue([
     { id: 'c1', fecha: '2026-05-20', ventasEfectivo: 500, ventasTarjeta: 0, ventasTransferencia: 0, efectivoEsperado: 1500, efectivoFisico: 1400, diferencia: -100 },
   ]);
-  vi.mocked(getCajaDetalle).mockResolvedValue({ ...olvidada, estado: 'cerrada' });
+  vi.mocked(getCajaDetalle).mockResolvedValue({ ...olvidada, estado: 'cerrada', cerradaPor: 'Beto' });
   abrir();
   const fila = (await screen.findByText('20-05-2026')).closest('tr')!;
   expect(within(fila).getByText('Faltante de $100')).toBeInTheDocument();
   await userEvent.click(within(fila).getByRole('button', { name: /Ver el cierre/ }));
   expect(await screen.findByText(/Venta #abc · Ana/)).toBeInTheDocument();
+  expect(screen.getByText('La cerró Beto')).toBeInTheDocument();
   expect(getCajaDetalle).toHaveBeenCalledWith('c1');
 });
 
