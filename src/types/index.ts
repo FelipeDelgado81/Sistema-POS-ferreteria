@@ -78,6 +78,11 @@ export type MedioPago = 'efectivo' | 'tarjeta' | 'transferencia' | 'fiado';
 export type MedioAbono = Exclude<MedioPago, 'fiado'>;
 export type DescuentoTipo = 'none' | 'percent' | 'fixed';
 
+export interface Descuento {
+  tipo: DescuentoTipo;
+  valor: number;
+}
+
 export type TipoPrecio = 'minorista' | 'mayorista';
 
 export interface VentaItem {

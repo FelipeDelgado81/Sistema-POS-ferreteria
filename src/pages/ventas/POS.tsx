@@ -6,24 +6,29 @@ import { cn } from '@/lib/utils';
 import { MEDIO_LABEL } from '@/lib/mediosPago';
 import Modal from '@/components/shared/Modal';
 import { PRODUCTOS_KEY, useProductosQuery } from '@/hooks/queries/useProductosQuery';
+import { useAuth } from '@/hooks/useAuth';
 import { CAJA_KEY } from '@/hooks/queries/useCajaQuery';
 import { CLIENTES_KEY } from '@/hooks/queries/useClientesQuery';
 import { FIADOS_KEY } from '@/hooks/queries/useFiadosQuery';
 import { VENTAS_KEY } from '@/hooks/queries/useVentasQuery';
 import { UNIDADES, cantidadValida, formatearCantidad, redondearCantidad } from '@/lib/cantidades';
-import { totalLinea } from '@/lib/montos';
+import { montoDescuento, totalLinea } from '@/lib/montos';
 import { buscarPorCodigo, filtrarProductos } from './buscarProductos';
 import CantidadInput from './components/CantidadInput';
+import DescuentoModal from './components/DescuentoModal';
 import FiadoModal from './components/FiadoModal';
 import TransferenciaModal from './components/TransferenciaModal';
 import { createVenta } from '@/services/ventasService';
-import type { Cliente, Producto, CartItem, MedioPago, DescuentoTipo } from '@/types';
+import type { Cliente, Producto, CartItem, MedioPago, Descuento } from '@/types';
 
 // Dibujar miles de botones haría lenta la pantalla en cada tecla.
 const MAX_VISIBLES = 60;
 
+const SIN_DESCUENTO: Descuento = { tipo: 'none', valor: 0 };
+
 export default function POS() {
   const qc = useQueryClient();
+  const { esAdmin } = useAuth();
   const { data: allProductos = [], isLoading: loadingProductos, isError } = useProductosQuery();
   const productos = allProductos.filter((p) => p.active && p.stock > 0);
 
@@ -36,10 +41,10 @@ export default function POS() {
   const [searchTerm, setSearchTerm] = useState('');
   const encontrados = filtrarProductos(productos, searchTerm);
   const [priceType, setPriceType] = useState<'retail' | 'wholesale'>('retail');
-  const [discount] = useState<{ type: DescuentoTipo; value: number }>({ type: 'none', value: 0 });
+  const [descuento, setDescuento] = useState<Descuento>(SIN_DESCUENTO);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [modal, setModal] = useState<'efectivo' | 'transferencia' | 'fiado' | null>(null);
+  const [modal, setModal] = useState<'efectivo' | 'transferencia' | 'fiado' | 'descuento' | null>(null);
   const [cashReceived, setCashReceived] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -87,7 +92,11 @@ export default function POS() {
     else setCart((prev) => [...prev, { ...product, quantity: cantidad }]);
   };
 
-  const removeFromCart = (id: string) => setCart((prev) => prev.filter((item) => item.id !== id));
+  const removeFromCart = (id: string) => {
+    setCart((prev) => prev.filter((item) => item.id !== id));
+    // El descuento era para este cliente: no pasa a la venta que sigue.
+    if (cartItems.length === 1) setDescuento(SIN_DESCUENTO);
+  };
 
   const updateQuantity = (id: string, quantity: number) =>
     setCart((prev) => prev.map((item) => (item.id === id ? { ...item, quantity } : item)));
@@ -97,14 +106,8 @@ export default function POS() {
   const subtotal = cart.reduce((sum, item) => sum + totalLinea(item.quantity, precioDe(item)), 0);
   const sePuedeCobrar = cart.length > 0 && !processing && cart.every((item) => cantidadValida(item.quantity, item));
 
-  const discountAmount =
-    discount.type === 'percent'
-      ? subtotal * (discount.value / 100)
-      : discount.type === 'fixed'
-      ? discount.value
-      : 0;
-
-  const total = Math.max(0, subtotal - discountAmount);
+  const discountAmount = montoDescuento(subtotal, descuento.tipo, descuento.valor);
+  const total = subtotal - discountAmount;
   const receivedAmount = Number(cashReceived) || 0;
   const change = Math.max(0, receivedAmount - total);
   const isValidCash = receivedAmount >= total;
@@ -127,13 +130,14 @@ export default function POS() {
         medioPago,
         tipoPrecio: priceType === 'retail' ? 'minorista' : 'mayorista',
         totalEsperado: total,
-        descuentoTipo: discount.type,
-        descuentoValor: discount.value,
+        descuentoTipo: descuento.tipo,
+        descuentoValor: descuento.valor,
         montoRecibido: montoRecibido != null ? montoRecibido : undefined,
         clienteId: cliente?.id,
       });
 
       setCart([]);
+      setDescuento(SIN_DESCUENTO);
       setModal(null);
       setSuccessMessage(
         `Venta por $${total.toLocaleString('es-CL')} completada (${MEDIO_LABEL[medioPago]}${cliente ? ` a ${cliente.razonSocial}` : ''}).`
@@ -299,6 +303,7 @@ export default function POS() {
                     <div className="flex flex-col items-end gap-2">
                       <button
                         onClick={() => removeFromCart(item.id)}
+                        aria-label={`Quitar ${item.name}`}
                         className="text-slate-400 hover:text-red-500 transition-colors p-1"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -318,9 +323,9 @@ export default function POS() {
               <span>Subtotal</span>
               <span>${subtotal.toLocaleString('es-CL')}</span>
             </div>
-            {discount.value > 0 && (
+            {discountAmount > 0 && (
               <div className="flex justify-between text-emerald-600">
-                <span>Descuento</span>
+                <span>Descuento{descuento.tipo === 'percent' && ` ${descuento.valor.toLocaleString('es-CL')}%`}</span>
                 <span>-${discountAmount.toLocaleString('es-CL')}</span>
               </div>
             )}
@@ -366,10 +371,16 @@ export default function POS() {
           </div>
 
           <div className="flex gap-2">
-            <button className="flex-1 flex items-center justify-center gap-2 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-medium transition-colors">
-              <Percent className="w-4 h-4" />
-              Descuento
-            </button>
+            {esAdmin && (
+              <button
+                onClick={() => setModal('descuento')}
+                disabled={!sePuedeCobrar}
+                className="flex-1 flex items-center justify-center gap-2 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Percent className="w-4 h-4" />
+                Descuento
+              </button>
+            )}
             <button className="flex-1 flex items-center justify-center gap-2 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-sm font-medium transition-colors">
               <Printer className="w-4 h-4" />
               Cotización
@@ -445,6 +456,18 @@ export default function POS() {
           procesando={processing}
           onClose={() => setModal(null)}
           onConfirmar={() => processSale('transferencia', null)}
+        />
+      )}
+
+      {modal === 'descuento' && (
+        <DescuentoModal
+          subtotal={subtotal}
+          actual={descuento}
+          onClose={() => setModal(null)}
+          onAplicar={(nuevo) => {
+            setDescuento(nuevo);
+            setModal(null);
+          }}
         />
       )}
 

@@ -193,6 +193,81 @@ describe('POS', () => {
     });
   });
 
+  describe('descuento', () => {
+    const conMartillo = async (rol: 'admin' | 'seller') => {
+      vi.mocked(getSesion).mockResolvedValue({ id: 'u1', usuario: 'ana', nombre: 'Ana', rol });
+      vi.mocked(getProductos).mockResolvedValue([{ ...martillo, priceRetail: 990 }]);
+      await abrir();
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+    };
+    const aplicar = async (tipo: string, valor: string) => {
+      await userEvent.click(await screen.findByRole('button', { name: /^Descuento/ }));
+      await userEvent.click(screen.getByRole('radio', { name: tipo }));
+      await userEvent.clear(screen.getByLabelText('Descuento'));
+      await userEvent.type(screen.getByLabelText('Descuento'), valor);
+      await userEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    };
+    const cobrar = async () => {
+      await userEvent.click(screen.getByRole('button', { name: /Tarjeta/ }));
+      await waitFor(() => expect(createVenta).toHaveBeenCalled());
+      return vi.mocked(createVenta).mock.calls[0][0];
+    };
+
+    it('en porcentaje cobra pesos enteros y no queda puesto para la venta siguiente', async () => {
+      await conMartillo('admin');
+      await aplicar('Porcentaje (%)', '12,5');
+      expect(screen.getByText('-$124')).toBeInTheDocument();
+      expect(await cobrar()).toMatchObject({ descuentoTipo: 'percent', descuentoValor: 12.5, totalEsperado: 866 });
+
+      await userEvent.click(await screen.findByRole('button', { name: /Martillo/ }));
+      expect(screen.queryByText(/^-\$/)).not.toBeInTheDocument();
+    });
+
+    it('en pesos descuenta el monto', async () => {
+      await conMartillo('admin');
+      await aplicar('Monto en pesos ($)', '90');
+      expect(await cobrar()).toMatchObject({ descuentoTipo: 'fixed', descuentoValor: 90, totalEsperado: 900 });
+    });
+
+    it.each([
+      ['Porcentaje (%)', '101'],
+      ['Porcentaje (%)', '0'],
+      ['Porcentaje (%)', '1,555'],
+      ['Monto en pesos ($)', '991'],
+      ['Monto en pesos ($)', '10,5'],
+    ])('%s no acepta %s', async (tipo, valor) => {
+      await conMartillo('admin');
+      await aplicar(tipo, valor);
+      expect(screen.getByRole('button', { name: 'Aplicar' })).toBeDisabled();
+    });
+
+    it('en pesos entiende el punto de los miles', async () => {
+      await conMartillo('admin');
+      await userEvent.clear(screen.getByLabelText('Cantidad de Martillo'));
+      await userEvent.type(screen.getByLabelText('Cantidad de Martillo'), '10');
+      await aplicar('Monto en pesos ($)', '1.500');
+      expect(await cobrar()).toMatchObject({ descuentoValor: 1500, totalEsperado: 8400 });
+    });
+
+    it('se puede quitar, y vaciar el carrito también lo quita', async () => {
+      await conMartillo('admin');
+      await aplicar('Porcentaje (%)', '10');
+      await userEvent.click(screen.getByRole('button', { name: /^Descuento/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Quitar' }));
+      expect(screen.queryByText('-$99')).not.toBeInTheDocument();
+
+      await aplicar('Porcentaje (%)', '10');
+      await userEvent.click(screen.getByRole('button', { name: 'Quitar Martillo' }));
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+      expect(screen.queryByText('-$99')).not.toBeInTheDocument();
+    });
+
+    it('un vendedor no ve el botón, porque solo un administrador puede descontar', async () => {
+      await conMartillo('seller');
+      expect(screen.queryByRole('button', { name: /^Descuento/ })).not.toBeInTheDocument();
+    });
+  });
+
   describe('búsqueda', () => {
     const buscar = (texto: string) =>
       userEvent.type(screen.getByPlaceholderText(/Escanear código/), texto);
