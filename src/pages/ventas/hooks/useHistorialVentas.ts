@@ -7,6 +7,9 @@ import {
   useAnularVenta,
 } from '@/hooks/queries/useVentasQuery';
 
+// Mismo máximo que entrega GET /api/ventas.
+const MAX_VENTAS = 200;
+
 const FILTROS_INICIALES: VentasFiltros = {
   desde: '',
   hasta: '',
@@ -61,6 +64,7 @@ export function useHistorialVentas() {
     setFiltro,
     limpiarFiltros,
     totalPeriodo,
+    listaIncompleta: ventas.length >= MAX_VENTAS,
     selectedId,
     setSelectedId,
     detalle,

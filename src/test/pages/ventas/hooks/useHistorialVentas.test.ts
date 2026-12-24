@@ -92,6 +92,15 @@ describe('useHistorialVentas', () => {
     expect(result.current.totalPeriodo).toBe(10000);
   });
 
+  it('avisa cuando la lista llega al máximo y el total puede estar incompleto', async () => {
+    vi.mocked(getVentas).mockResolvedValue(
+      Array.from({ length: 200 }, (_, i) => ({ ...ventas[0], id: `v${i}` })),
+    );
+    const { result } = renderHook(() => useHistorialVentas(), { wrapper: createWrapper() });
+    expect(result.current.listaIncompleta).toBe(false);
+    await waitFor(() => expect(result.current.listaIncompleta).toBe(true));
+  });
+
   it('setFiltro actualiza los filtros y re-consulta', async () => {
     const { result } = renderHook(() => useHistorialVentas(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.loading).toBe(false));

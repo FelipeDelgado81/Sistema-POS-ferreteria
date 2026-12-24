@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
 import { asyncHandler, createHttpError } from '../lib/http';
+import { leerTodo } from '../lib/paginar';
 import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 
 const router = Router();
@@ -60,9 +61,9 @@ router.use(requireAuth);
 router.get(
   '/',
   asyncHandler(async (_req, res) => {
-    const clientes = unwrapSupabaseResult(
-      await getSupabaseAdmin().from('clientes').select(CLIENTES_SELECT).order('razon_social'),
-    ) as Row[];
+    const clientes = await leerTodo(() =>
+      getSupabaseAdmin().from('clientes').select(CLIENTES_SELECT).order('razon_social'),
+    );
 
     res.status(200).json(clientes.map(mapClienteFromDb));
   }),

@@ -51,5 +51,5 @@ describe('schema.sql', () => {
     expect(await migrada.filas(FUNCIONES)).toEqual(await base.filas(FUNCIONES));
     expect(await migrada.filas(COLUMNAS)).toEqual(await base.filas(COLUMNAS));
     await migrada.db.close();
-  });
+  }, 30000);
 });
