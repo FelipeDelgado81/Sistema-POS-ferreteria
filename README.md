@@ -34,7 +34,6 @@ Modulos disponibles:
 
 - Node.js compatible con Vite 8.
 - npm.
-- Vercel CLI para probar frontend + funciones serverless en local.
 
 ## Instalacion
 
@@ -52,13 +51,18 @@ npm run dev
 
 La app se ejecuta en el puerto que indique Vite en consola.
 
-Frontend + API local con Vercel Functions:
+Frontend + API local, en dos terminales:
 
 ```bash
-npm run dev:full
+npx tsx watch --env-file=.env.local server/index.ts
 ```
 
-Usa `dev:full` para probar login real y endpoints `/api/*`.
+```bash
+npm run dev:web
+```
+
+En `.env.local` usa `VITE_API_URL=http://localhost:3001/api` y
+`CORS_ORIGINS=http://localhost:5173`.
 
 Para preparar variables locales:
 
@@ -85,7 +89,6 @@ npm run test:run
 npm run build
 npm run preview
 npm run dev:web
-npm run dev:full
 ```
 
 Antes de cerrar un commit funcional se deben ejecutar:
@@ -123,7 +126,7 @@ src/
 1. Mantener lint, tests y build en verde.
 2. Documentar variables de entorno futuras en `.env.example`.
 3. Crear schema inicial de Supabase.
-4. Probar Vercel Functions localmente con `npm run dev:full`.
+4. Probar la API localmente.
 5. Conectar inventario a datos reales.
 6. Conectar POS a ventas reales con descuento de stock atomico.
 
