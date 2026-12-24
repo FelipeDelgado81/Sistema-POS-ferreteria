@@ -124,7 +124,7 @@ export default function ProductosTable({
               <th className="px-6 py-4">Producto</th>
               <th className="px-6 py-4">Código</th>
               <th className="px-6 py-4">Categoría</th>
-              <th className="px-6 py-4">P. Costo</th>
+              <th className="px-6 py-4">Costo sin IVA</th>
               <th className="px-6 py-4">P. Retail / Mayor</th>
               <th className="px-6 py-4">Stock</th>
               {!soloLectura && <th className="px-6 py-4 text-right">Acciones</th>}

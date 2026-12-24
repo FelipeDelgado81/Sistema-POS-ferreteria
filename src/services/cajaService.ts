@@ -1,5 +1,6 @@
 import type {
   CajaActual,
+  CierreCaja,
   AbrirCajaForm,
   MovimientoCajaForm,
   CerrarCajaForm,
@@ -8,6 +9,21 @@ import api from './api';
 
 export const getCajaActual = async (): Promise<CajaActual | null> => {
   const { data } = await api.get<CajaActual | null>('/caja/actual');
+  return data;
+};
+
+export const getCajaPendiente = async (): Promise<CajaActual | null> => {
+  const { data } = await api.get<CajaActual | null>('/caja/pendiente');
+  return data;
+};
+
+export const getCierresCaja = async (): Promise<CierreCaja[]> => {
+  const { data } = await api.get<CierreCaja[]>('/caja/historial');
+  return data;
+};
+
+export const getCajaDetalle = async (id: string): Promise<CajaActual> => {
+  const { data } = await api.get<CajaActual>(`/caja/${id}`);
   return data;
 };
 

@@ -122,4 +122,66 @@ describe('/api/caja', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ estado: 'abierta', cerradaAt: null, efectivoFisico: null, diferencia: null });
   });
+
+  it('un cierre no cambia si después se anula una de sus ventas', async () => {
+    await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    await vender(10, 'efectivo');
+    await llamar('post', '/caja/cerrar', { efectivoFisico: 10 });
+    await base.db.exec(`
+      insert into devoluciones (venta_id, fecha) select id, now() + interval '1 minute' from ventas;
+      update ventas set estado = 'anulada';
+    `);
+    expect(await actual()).toMatchObject({ ventasEfectivo: 10, efectivoEsperado: 10, diferencia: 0 });
+  });
+
+  describe('una caja que quedó abierta otro día', () => {
+    beforeEach(async () => {
+      await llamar('post', '/caja/abrir', { fondoInicial: 1000 });
+      await vender(500, 'efectivo');
+      await base.db.exec(`
+        update caja_diaria set fecha = '2026-05-20', created_at = '2026-05-20T13:00:00Z';
+        update ventas set fecha = '2026-05-20T15:00:00Z';
+      `);
+    });
+
+    it('se avisa y hay que cerrarla antes de abrir la de hoy', async () => {
+      expect(await actual()).toBeNull();
+      const { body } = await llamar('get', '/caja/pendiente');
+      expect(body).toMatchObject({ fecha: '2026-05-20', efectivoEsperado: 1500 });
+
+      const res = await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe('Primero cierra la caja del 20-05-2026, que quedó abierta');
+
+      const cerrada = await llamar('post', '/caja/cerrar', { cajaId: body.id, efectivoFisico: 1400 });
+      expect(cerrada.body).toMatchObject({ fecha: '2026-05-20', estado: 'cerrada', diferencia: -100 });
+      expect((await llamar('get', '/caja/pendiente')).body).toBeNull();
+      expect((await llamar('post', '/caja/abrir', { fondoInicial: 0 })).status).toBe(201);
+    });
+
+    it('al cerrarla no suma las ventas de los días siguientes', async () => {
+      await vender(70, 'efectivo');
+      const { body } = await llamar('get', '/caja/pendiente');
+      expect(body.ventasEfectivo).toBe(500);
+    });
+  });
+
+  it('un administrador ve los cierres anteriores y su detalle', async () => {
+    await base.db.exec(`
+      insert into caja_diaria (fecha, estado, efectivo_esperado, efectivo_fisico, diferencia, ventas_efectivo, created_at, closed_at) values
+        ('2026-05-20', 'cerrada', 500, 450, -50, 500, '2026-05-20T13:00:00Z', '2026-05-20T23:00:00Z'),
+        ('2026-05-21', 'cerrada', 0, 0, 0, 0, '2026-05-21T13:00:00Z', '2026-05-21T23:00:00Z');
+    `);
+    await vender(500, 'efectivo', "'2026-05-20T15:00:00Z'");
+    await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    expect((await llamar('get', '/caja/historial')).status).toBe(403);
+
+    await usarRol('admin');
+    const { body } = await llamar('get', '/caja/historial');
+    expect(body.map((c: { fecha: string }) => c.fecha)).toEqual(['2026-05-21', '2026-05-20']);
+    expect(body[1]).toMatchObject({ ventasEfectivo: 500, efectivoEsperado: 500, efectivoFisico: 450, diferencia: -50 });
+
+    const detalle = await llamar('get', `/caja/${body[1].id}`);
+    expect(detalle.body.lineas.map((l: { tipo: string }) => l.tipo)).toEqual(['apertura', 'venta_efectivo']);
+  });
 });

@@ -90,10 +90,11 @@ export default function Reportes() {
 
       {!isLoading && !isError && data && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <StatCard title="Ingresos Brutos" value={formatCurrency(data.ingresosBrutos)} icon={DollarSign} color="blue" />
-            <StatCard title="Costo Mercadería" value={`-${formatCurrency(data.costoMercaderia)}`} icon={Package} color="rose" />
-            <StatCard title="Margen Bruto (Utilidad)" value={formatCurrency(data.margenBruto)} icon={TrendingUp} color="emerald" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4">
+            <StatCard title="Ventas con IVA" value={formatCurrency(data.ingresosBrutos)} icon={DollarSign} color="blue" />
+            <StatCard title="Ventas sin IVA" value={formatCurrency(data.ventasSinIva)} icon={DollarSign} color="blue" />
+            <StatCard title="Costo sin IVA" value={`-${formatCurrency(data.costoMercaderia)}`} icon={Package} color="rose" />
+            <StatCard title="Ganancia sin IVA" value={formatCurrency(data.margenBruto)} icon={TrendingUp} color="emerald" />
             <StatCard title="Ventas Realizadas" value={String(data.clientesAtendidos)} icon={Users} color="purple" />
           </div>
 

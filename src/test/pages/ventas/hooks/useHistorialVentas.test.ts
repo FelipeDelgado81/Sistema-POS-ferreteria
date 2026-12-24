@@ -141,7 +141,7 @@ describe('useHistorialVentas', () => {
     act(() => result.current.setVentaAAnular('v1'));
     await act(async () => result.current.handleAnular());
 
-    expect(anularVenta).toHaveBeenCalledWith('v1', undefined);
+    expect(anularVenta).toHaveBeenCalledWith('v1', { devolverEfectivo: true });
     expect(result.current.ventaAAnular).toBeNull();
     expect(result.current.selectedId).toBeNull();
   });

@@ -26,10 +26,12 @@ export function useHistorialVentas() {
 
   const anularMutation = useAnularVenta();
   const [ventaAAnular, setVentaMarcada] = useState<string | null>(null);
+  const [devolverEfectivo, setDevolverEfectivo] = useState(true);
   const [anularError, setAnularError] = useState<string | null>(null);
 
   function setVentaAAnular(id: string | null) {
     setVentaMarcada(id);
+    setDevolverEfectivo(true);
     setAnularError(null);
   }
 
@@ -48,7 +50,7 @@ export function useHistorialVentas() {
   async function handleAnular() {
     if (!ventaAAnular) return;
     try {
-      await anularMutation.mutateAsync({ id: ventaAAnular });
+      await anularMutation.mutateAsync({ id: ventaAAnular, devolverEfectivo });
       setVentaAAnular(null);
       setSelectedId(null);
     } catch (err) {
@@ -70,6 +72,8 @@ export function useHistorialVentas() {
     detalle,
     ventaAAnular,
     setVentaAAnular,
+    devolverEfectivo,
+    setDevolverEfectivo,
     handleAnular,
     anularError,
     anulando: anularMutation.isPending,

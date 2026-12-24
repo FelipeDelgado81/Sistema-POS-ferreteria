@@ -1,3 +1,4 @@
+import { type ReactNode } from 'react';
 import Modal from './Modal';
 import { AlertTriangle } from 'lucide-react';
 
@@ -10,11 +11,12 @@ interface ConfirmDialogProps {
   message?: string;
   confirmText?: string;
   cancelText?: string;
+  children?: ReactNode;
 }
 
 export default function ConfirmDialog({
   isOpen, onClose, onConfirm, title, description, message,
-  confirmText = 'Confirmar', cancelText = 'Cancelar',
+  confirmText = 'Confirmar', cancelText = 'Cancelar', children,
 }: ConfirmDialogProps) {
   const texto = description ?? message;
 
@@ -25,6 +27,7 @@ export default function ConfirmDialog({
           <AlertTriangle className="w-6 h-6" />
         </div>
         <p className="text-slate-600">{texto}</p>
+        {children}
         <div className="flex w-full gap-3 mt-4 pt-4">
           <button
             onClick={onClose}

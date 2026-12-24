@@ -169,11 +169,12 @@ router.post(
   asyncHandler(async (req, res) => {
     const motivo = String(req.body?.motivo || '').trim() || null;
 
-    await consultar('select anular_venta($1, $2, $3, $4)', [
+    await consultar('select anular_venta($1, $2, $3, $4, $5)', [
       req.params.id,
       motivo,
       req.user?.id,
       req.user?.name,
+      req.body?.devolverEfectivo !== false,
     ]);
 
     res.status(200).json(await buscarVenta(req.params.id));

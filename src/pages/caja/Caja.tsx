@@ -5,6 +5,7 @@ import {
   Landmark,
   ArrowDownCircle,
   ArrowUpCircle,
+  AlertTriangle,
   Lock,
   Unlock,
   CheckCircle2,
@@ -12,16 +13,13 @@ import {
 import { type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import Modal from '@/components/shared/Modal';
-import type { CajaLinea, CajaLineaTipo } from '@/types';
+import type { CajaLineaTipo } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 import { useReabrirCaja } from '@/hooks/queries/useCajaQuery';
 import { extractError } from '@/lib/errores';
+import CierresAnteriores from './components/CierresAnteriores';
+import { dia, hora, money, montoLinea } from './formato';
 import { useCaja } from './hooks/useCaja';
-
-const money = (n: number) => `$${Math.round(n).toLocaleString('es-CL')}`;
-
-const hora = (iso: string) =>
-  new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 
 const LINEA_LABEL: Record<CajaLineaTipo, string> = {
   apertura: 'Apertura',
@@ -42,12 +40,6 @@ const LINEA_STYLE: Record<CajaLineaTipo, string> = {
   ingreso: 'text-emerald-600',
   retiro: 'text-rose-600',
 };
-
-function montoLinea(l: CajaLinea): string {
-  if (l.tipo === 'retiro') return `- ${money(l.monto)}`;
-  if (l.tipo === 'apertura') return money(l.monto);
-  return `+ ${money(l.monto)}`;
-}
 
 export default function Caja() {
   const c = useCaja();
@@ -78,7 +70,7 @@ export default function Caja() {
               Retiro
             </button>
             <button
-              onClick={c.openCerrar}
+              onClick={() => c.openCerrar()}
               className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-sm"
             >
               <Lock className="w-4 h-4" />
@@ -87,6 +79,25 @@ export default function Caja() {
           </div>
         )}
       </div>
+
+      {c.pendiente && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+          <div className="flex-1">
+            <p className="font-semibold text-amber-800">La caja del {dia(c.pendiente.fecha)} quedó abierta</p>
+            <p className="text-sm text-amber-800">
+              Cuenta el efectivo que quedó en la caja y ciérrala. Después podrás abrir la de hoy.
+            </p>
+          </div>
+          <button
+            onClick={() => c.openCerrar(c.pendiente)}
+            className="flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-lg font-medium transition-colors"
+          >
+            <Lock className="w-4 h-4" />
+            Cerrar la caja del {dia(c.pendiente.fecha)}
+          </button>
+        </div>
+      )}
 
       {c.loading && (
         <div className="py-20 text-center text-slate-500">Cargando caja…</div>
@@ -109,7 +120,8 @@ export default function Caja() {
           </div>
           <button
             onClick={c.openAbrir}
-            className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-lg font-medium transition-colors shadow-sm"
+            disabled={c.pendiente !== null}
+            className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white px-5 py-2.5 rounded-lg font-medium transition-colors shadow-sm"
           >
             <Unlock className="w-4 h-4" />
             Abrir Caja
@@ -225,6 +237,8 @@ export default function Caja() {
         </>
       )}
 
+      {esAdmin && <CierresAnteriores />}
+
       {/* Modal: abrir caja */}
       <Modal isOpen={c.modalActivo === 'abrir'} onClose={c.cerrarModal} title="Abrir Caja">
         <div className="space-y-4">
@@ -305,7 +319,7 @@ export default function Caja() {
       </Modal>
 
       {/* Modal: cerrar caja */}
-      <Modal isOpen={c.modalActivo === 'cerrar'} onClose={c.cerrarModal} title="Cierre de Caja Diario">
+      <Modal isOpen={c.modalActivo === 'cerrar'} onClose={c.cerrarModal} title={c.olvidada ? `Cierre de la caja del ${dia(c.olvidada.fecha)}` : 'Cierre de Caja Diario'}>
         <div className="space-y-4">
           <div className="p-4 bg-orange-50 border border-orange-100 rounded-lg flex justify-between items-center">
             <span className="text-orange-800 font-medium">Efectivo Esperado en Gaveta:</span>

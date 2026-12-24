@@ -37,6 +37,7 @@ const cajaAbierta: CajaActual = {
 
 vi.mock('@/services/cajaService', () => ({
   getCajaActual: vi.fn(),
+  getCajaPendiente: vi.fn().mockResolvedValue(null),
   abrirCaja: vi.fn(),
   registrarMovimiento: vi.fn(),
   cerrarCaja: vi.fn(),

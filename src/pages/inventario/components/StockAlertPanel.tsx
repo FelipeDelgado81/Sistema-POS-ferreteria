@@ -57,7 +57,7 @@ export default function StockAlertPanel({
 
           {/* Costo estimado */}
           <div className="flex flex-col">
-            <span className="text-xs text-slate-400 font-medium">Costo estimado reposición</span>
+            <span className="text-xs text-slate-400 font-medium">Costo estimado reposición, sin IVA</span>
             <span className="text-lg font-bold text-slate-800">
               {formatCurrency(estimatedRestockCost)}
             </span>

@@ -44,6 +44,13 @@ describe('procesar_venta', () => {
     expect((await ventas())[0].total).toBe(total);
   });
 
+  it.each(['minorista', 'mayorista'])('no vende un producto sin precio %s', async (tipo) => {
+    await base.db.exec(`update productos set precio_venta_${tipo} = 0`);
+    await expect(vender(tipo)).rejects.toThrow(`"Martillo" no tiene precio ${tipo}`);
+    expect(await ventas()).toHaveLength(0);
+    expect((await base.filas('select stock::float from productos'))[0].stock).toBe(10);
+  });
+
   it('ignora un precio enviado en el item', async () => {
     await vender('minorista', null, { precio_unitario: 1 });
     expect((await ventas())[0].total).toBe('2000.00');

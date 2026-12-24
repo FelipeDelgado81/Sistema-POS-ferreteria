@@ -1,5 +1,6 @@
 import Modal from '@/components/shared/Modal';
 import { UNIDADES, pasoCantidad } from '@/lib/cantidades';
+import { sinIva } from '@/lib/montos';
 import type { Producto, ProductoForm, Unidad } from '@/types';
 
 const formatCurrency = (v: number) => `$${Number(v || 0).toLocaleString('es-CL')}`;
@@ -25,6 +26,8 @@ export default function ProductoModal({
   categories,
   error,
 }: ProductoModalProps) {
+  const ganancia = sinIva(formData.priceRetail) - formData.priceBuy;
+
   return (
     <Modal
       isOpen={isOpen}
@@ -69,7 +72,7 @@ export default function ProductoModal({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Precio Compra ($)</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Costo sin IVA ($)</label>
             <input
               required
               type="number"
@@ -81,14 +84,17 @@ export default function ProductoModal({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Margen Retail</label>
-            <div className="px-3 py-2 border border-slate-200 bg-slate-50 text-slate-600 rounded-lg font-medium">
-              {formatCurrency(Math.max(0, formData.priceRetail - formData.priceBuy))}
+            <label className="block text-sm font-medium text-slate-700 mb-1">Ganancia, sin IVA</label>
+            <div
+              className={`px-3 py-2 border border-slate-200 bg-slate-50 rounded-lg font-medium ${ganancia < 0 ? 'text-rose-600' : 'text-slate-600'}`}
+            >
+              {ganancia < 0 && '-'}
+              {formatCurrency(Math.abs(ganancia))}
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Precio Venta Retail ($)</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Precio de venta, con IVA ($)</label>
             <input
               required
               type="number"
@@ -100,7 +106,7 @@ export default function ProductoModal({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Precio Venta Mayorista ($)</label>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Precio mayorista, con IVA ($)</label>
             <input
               required
               type="number"

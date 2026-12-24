@@ -70,3 +70,54 @@ describe('anular_venta', () => {
     expect(await stock()).toBe(10);
   });
 });
+
+describe('devolver el efectivo de una venta', () => {
+  const retiros = () => base.filas("select monto::int, descripcion, usuario, c.fecha = (now() at time zone 'America/Santiago')::date as hoy from movimientos_caja m join caja_diaria c on c.id = m.caja_id where tipo = 'retiro'");
+  // Deja la venta en la caja de ayer, ya cerrada, y abre la de hoy.
+  const pasarUnDia = async () => {
+    await base.db.exec(`
+      update ventas set fecha = fecha - interval '1 day';
+      update caja_diaria set fecha = fecha - 1, estado = 'cerrada', closed_at = now() - interval '8 hours';
+      insert into caja_diaria default values;
+    `);
+  };
+
+  it('de otro día, la descuenta de la caja de hoy', async () => {
+    const id = await vender('efectivo');
+    await pasarUnDia();
+    await base.filas("select anular_venta($1::uuid, p_usuario_nombre => 'Ana')", [id]);
+    expect(await retiros()).toEqual([
+      { monto: 2000, descripcion: `Devolución de la venta #${id.slice(0, 8)}`, usuario: 'Ana', hoy: true },
+    ]);
+  });
+
+  it('del mismo día, no registra un retiro: la venta ya deja de sumar', async () => {
+    await anular(await vender('efectivo'));
+    expect(await retiros()).toEqual([]);
+  });
+
+  it.each(['tarjeta', 'transferencia'])('de otro día con %s, no toca el efectivo', async (medio) => {
+    const id = await vender(medio);
+    await pasarUnDia();
+    await anular(id);
+    expect(await retiros()).toEqual([]);
+  });
+
+  it('si no se entregó plata, solo anula', async () => {
+    const id = await vender('efectivo');
+    await pasarUnDia();
+    await base.filas('select anular_venta($1::uuid, p_devolver_efectivo => false)', [id]);
+    expect(await retiros()).toEqual([]);
+    expect(await stock()).toBe(10);
+  });
+
+  it.each([
+    ['cerrada', "update caja_diaria set estado = 'cerrada'"],
+    ['sin abrir', 'delete from caja_diaria'],
+  ])('con la caja %s no anula nada', async (_caso, sql) => {
+    const id = await vender('efectivo');
+    await base.db.exec(sql);
+    await expect(anular(id)).rejects.toThrow('la caja de hoy tiene que estar abierta');
+    expect(await stock()).toBe(8);
+  });
+});

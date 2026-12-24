@@ -19,6 +19,8 @@ const fechaHora = (iso: string) =>
     minute: '2-digit',
   });
 
+const esDeHoy = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
+
 const MEDIO_ESTILO: Record<MedioPago, { Icono: LucideIcon; color: string }> = {
   efectivo: { Icono: Banknote, color: 'bg-emerald-50 text-emerald-700' },
   tarjeta: { Icono: CreditCard, color: 'bg-blue-50 text-blue-700' },
@@ -64,6 +66,10 @@ export default function Historial() {
   const h = useHistorialVentas();
   const { esAdmin } = useAuth();
   const venta = h.detalle.data;
+  // La de hoy deja de sumar en la caja abierta. La de otro día ya se cerró: si se
+  // devuelve el efectivo, sale de la caja de hoy.
+  const marcada = h.ventas.find((v) => v.id === h.ventaAAnular);
+  const preguntarEfectivo = marcada?.medioPago === 'efectivo' && marcada.total > 0 && !esDeHoy(marcada.fecha);
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -310,7 +316,22 @@ export default function Historial() {
         title="Anular venta"
         message="Esta acción repondrá el stock, marcará la venta como anulada y, si es fiada, anulará la deuda. ¿Continuar?"
         confirmText="Anular"
-      />
+      >
+        {marcada && preguntarEfectivo && (
+          <label className="flex items-start gap-3 w-full text-left rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={h.devolverEfectivo}
+              onChange={(e) => h.setDevolverEfectivo(e.target.checked)}
+              className="mt-1"
+            />
+            <span>
+              Devolví {money(marcada.total)} en efectivo al cliente.
+              <span className="block text-slate-500">Se descuenta de la caja de hoy.</span>
+            </span>
+          </label>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

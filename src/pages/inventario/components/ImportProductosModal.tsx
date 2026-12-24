@@ -160,7 +160,7 @@ export default function ImportProductosModal({ isOpen, onClose, productos }: Imp
 
               {actualizan > 0 && (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
-                  Los productos que ya existen se actualizan, pero conservan su stock actual.
+                  Los productos que ya existen conservan su stock y todo lo que el archivo no traiga.
                 </p>
               )}
 
@@ -188,8 +188,8 @@ export default function ImportProductosModal({ isOpen, onClose, productos }: Imp
                             <td className="px-3 py-2 truncate max-w-[160px]" title={f.data.name}>
                               {f.data.name || '—'}
                             </td>
-                            <td className="px-3 py-2 text-right">{formatCurrency(f.data.priceRetail)}</td>
-                            <td className="px-3 py-2 text-right">{f.data.unidad ? formatearCantidad(f.data.stock, f.data.unidad) : numeroCantidad(f.data.stock)}</td>
+                            <td className="px-3 py-2 text-right">{f.data.priceRetail == null ? '—' : formatCurrency(f.data.priceRetail)}</td>
+                            <td className="px-3 py-2 text-right">{f.data.stock == null ? '—' : f.data.unidad ? formatearCantidad(f.data.stock, f.data.unidad) : numeroCantidad(f.data.stock)}</td>
                             <td className="px-3 py-2">
                               {conError ? (
                                 <span className="text-rose-600 text-xs" title={f.errores.join(', ')}>

@@ -70,15 +70,19 @@ function ReporteDoc({ data, periodoLabel, generadoEl }: ReporteDocProps) {
         <Text style={styles.sectionTitle}>Resumen</Text>
         <View style={styles.metricsRow}>
           <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>Ingresos Brutos</Text>
+            <Text style={styles.metricLabel}>Ventas con IVA</Text>
             <Text style={styles.metricValue}>{formatCLP(data.ingresosBrutos)}</Text>
           </View>
           <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>Costo Mercadería</Text>
+            <Text style={styles.metricLabel}>Ventas sin IVA</Text>
+            <Text style={styles.metricValue}>{formatCLP(data.ventasSinIva)}</Text>
+          </View>
+          <View style={styles.metricCard}>
+            <Text style={styles.metricLabel}>Costo sin IVA</Text>
             <Text style={styles.metricValue}>-{formatCLP(data.costoMercaderia)}</Text>
           </View>
           <View style={styles.metricCard}>
-            <Text style={styles.metricLabel}>Margen Bruto (Utilidad)</Text>
+            <Text style={styles.metricLabel}>Ganancia sin IVA</Text>
             <Text style={styles.metricValue}>{formatCLP(data.margenBruto)}</Text>
           </View>
           <View style={styles.metricCard}>

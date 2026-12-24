@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { montoDescuento, totalLinea } from '@/lib/montos';
+import { montoDescuento, sinIva, totalLinea } from '@/lib/montos';
 
 // Los mismos redondeos que hace la base: si difieren, la venta se rechaza.
 it.each([
@@ -21,4 +21,10 @@ it.each([
   ['fixed', 5000, 999],
 ] as const)('descuento %s de %s sobre $999 = $%s', (tipo, valor, monto) => {
   expect(montoDescuento(999, tipo, valor)).toBe(monto);
+});
+
+it('separa el IVA de un precio que ya lo incluye', () => {
+  expect(sinIva(11900)).toBe(10000);
+  expect(sinIva(1990)).toBe(1672);
+  expect(sinIva(0)).toBe(0);
 });

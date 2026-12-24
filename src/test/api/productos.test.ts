@@ -153,6 +153,20 @@ describe('importar', () => {
     expect((await llamar('get', '')).body).toMatchObject([{ unidad: 'metro', minStock: 2.5 }]);
   });
 
+  it('conserva todo lo que el archivo no trae', async () => {
+    const antes = await crear({ description: 'Con mango' });
+    await base.db.exec('update productos set activo = false');
+    const { code, name, category } = martillo;
+    await llamar('post', '/bulk', { productos: [{ code, name, category, priceRetail: 6490 }] });
+    expect((await llamar('get', '')).body).toEqual([{ ...antes, priceRetail: 6490, active: false }]);
+  });
+
+  it('un cero escrito en el archivo sí cambia el precio', async () => {
+    await crear();
+    await llamar('post', '/bulk', { productos: [{ ...martillo, priceWholesale: 0 }] });
+    expect((await llamar('get', '')).body).toMatchObject([{ priceBuy: 3000, priceWholesale: 0 }]);
+  });
+
   it('si un código se repite en el archivo, gana la última fila', async () => {
     const res = await llamar('post', '/bulk', { productos: [martillo, { ...martillo, name: 'Último' }] });
     expect(res.body).toMatchObject({ creados: 1, actualizados: 0 });

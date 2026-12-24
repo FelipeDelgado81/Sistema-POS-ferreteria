@@ -188,3 +188,17 @@ it('anular devuelve el stock y guarda el motivo y quién fue', async () => {
   ]);
   expect((await llamar('post', `/ventas/${id}/anular`)).status).toBe(400);
 });
+
+it('al anular una venta de otro día se elige si se devolvió el efectivo', async () => {
+  const ids = [(await vender()).body.id, (await vender()).body.id];
+  await base.db.exec(`
+    update ventas set fecha = fecha - interval '1 day';
+    update caja_diaria set fecha = fecha - 1, estado = 'cerrada';
+    insert into caja_diaria default values;
+  `);
+  await usarRol('admin');
+  expect((await llamar('post', `/ventas/${ids[0]}/anular`, { devolverEfectivo: false })).status).toBe(200);
+  expect(await base.contar('movimientos_caja')).toBe(0);
+  expect((await llamar('post', `/ventas/${ids[1]}/anular`, { devolverEfectivo: true })).status).toBe(200);
+  expect(await base.contar('movimientos_caja')).toBe(1);
+});

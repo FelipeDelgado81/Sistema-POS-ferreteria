@@ -1,4 +1,4 @@
-import type { ProductoForm, Unidad } from '@/types';
+import type { ProductoForm, ProductoImport, Unidad } from '@/types';
 
 // Parser CSV sin dependencias. Detecta el delimitador (`,` o `;`, este último
 // común en Excel en español), respeta campos entre comillas y quita el BOM.
@@ -110,6 +110,8 @@ const HEADER_ALIASES: Record<string, keyof ProductoForm> = {
   preciocompra: 'priceBuy',
   preciodecompra: 'priceBuy',
   costo: 'priceBuy',
+  costosiniva: 'priceBuy',
+  costoneto: 'priceBuy',
   compra: 'priceBuy',
   precioventa: 'priceRetail',
   precioventaretail: 'priceRetail',
@@ -151,7 +153,7 @@ const NUMERIC_FIELDS: (keyof ProductoForm)[] = [
 
 export interface FilaImport {
   fila: number;
-  data: ProductoForm;
+  data: ProductoImport;
   errores: string[];
 }
 
@@ -164,7 +166,7 @@ export const PLANTILLA_HEADERS = [
   'Codigo',
   'Nombre',
   'Categoria',
-  'Precio Compra',
+  'Costo sin IVA',
   'Precio Venta',
   'Precio Mayorista',
   'Unidad',
@@ -193,28 +195,20 @@ export function procesarCSVProductos(text: string): ResultadoCSV {
   }
 
   const filas: FilaImport[] = rows.slice(1).map((cols, idx) => {
-    const data: ProductoForm = {
-      code: '',
-      name: '',
-      category: '',
-      priceBuy: 0,
-      priceRetail: 0,
-      priceWholesale: 0,
-      stock: 0,
-      minStock: 0,
-      description: '',
-    };
+    const data: ProductoImport = { code: '', name: '', category: '' };
 
     const errores: string[] = [];
 
     colToField.forEach((field, c) => {
-      if (!field) return;
       const value = (cols[c] ?? '').trim();
+      // Una celda vacía no es un cero: el producto conserva el dato que tenía.
+      if (!field || !value) return;
       if (NUMERIC_FIELDS.includes(field)) {
-        (data[field] as number) = parseNumero(value);
+        if (/\d/.test(value)) (data[field] as number) = parseNumero(value);
+        else errores.push(`«${headerRow[c].trim()}» no es un número: ${value}`);
       } else if (field === 'unidad') {
         data.unidad = UNIDAD_ALIASES[normHeader(value)];
-        if (value && !data.unidad) errores.push(`Unidad desconocida: ${value}`);
+        if (!data.unidad) errores.push(`Unidad desconocida: ${value}`);
       } else {
         (data[field] as string) = value;
       }
@@ -224,7 +218,7 @@ export function procesarCSVProductos(text: string): ResultadoCSV {
     if (!data.name) errores.push('Falta el nombre');
     if (!data.category) errores.push('Falta la categoría');
     for (const f of NUMERIC_FIELDS) {
-      if ((data[f] as number) < 0) errores.push(`${f} no puede ser negativo`);
+      if (Number(data[f] ?? 0) < 0) errores.push(`${f} no puede ser negativo`);
     }
 
     return { fila: idx + 2, data, errores };

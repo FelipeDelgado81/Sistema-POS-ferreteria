@@ -106,6 +106,11 @@ export interface VentaResult {
   id: string;
 }
 
+export interface AnularVentaForm {
+  motivo?: string;
+  devolverEfectivo: boolean;
+}
+
 export type VentaEstado = 'completada' | 'anulada';
 
 export interface VentaListItem {
@@ -190,6 +195,7 @@ export interface ReporteCategoria {
 
 export interface ReporteData {
   ingresosBrutos: number;
+  ventasSinIva: number;
   costoMercaderia: number;
   margenBruto: number;
   clientesAtendidos: number;
@@ -235,12 +241,14 @@ export interface ProductoForm {
   priceBuy: number;
   priceRetail: number;
   priceWholesale: number;
-  // Sin unidad, un archivo importado conserva la que ya tenía el producto.
   unidad?: Unidad;
   stock: number;
   minStock: number;
   active?: boolean;
 }
+
+// Fila de un archivo: lo que no trae queda fuera, para no pisar lo que ya había.
+export type ProductoImport = Pick<ProductoForm, 'code' | 'name' | 'category'> & Partial<ProductoForm>;
 
 export interface AjusteStockForm {
   stockVisto: number;
@@ -349,6 +357,11 @@ export interface CajaActual {
   lineas: CajaLinea[];
 }
 
+export type CierreCaja = Pick<
+  CajaActual,
+  'id' | 'fecha' | 'ventasEfectivo' | 'ventasTarjeta' | 'ventasTransferencia' | 'efectivoEsperado'
+> & { efectivoFisico: number; diferencia: number };
+
 export interface AbrirCajaForm {
   fondoInicial: number;
 }
@@ -360,5 +373,7 @@ export interface MovimientoCajaForm {
 }
 
 export interface CerrarCajaForm {
+  // Solo para cerrar una de otro día que quedó abierta.
+  cajaId?: string;
   efectivoFisico: number;
 }

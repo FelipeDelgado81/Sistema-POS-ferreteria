@@ -102,14 +102,15 @@ describe('GET /api/dashboard', () => {
 });
 
 describe('GET /api/reportes', () => {
-  it('calcula ingresos, costo, margen y categorías', async () => {
+  it('calcula ingresos, costo, ganancia sin IVA y categorías', async () => {
     await vender('2026-12-10T15:00:00Z', martillo, 3, 1000, { total: 2700 }); // con descuento
     await vender('2026-12-23T15:00:00Z', clavo, 1, 1000);
     await vender('2026-12-23T15:00:00Z', clavo, 1, 1000, { estado: 'anulada' });
     await vender('2026-12-01T02:59:00Z', clavo, 1, 1000); // 30 de noviembre en Chile
     const body = await reporte('mes');
     expect(body).toMatchObject({
-      ingresosBrutos: 3700, costoMercaderia: 1600, margenBruto: 2100, clientesAtendidos: 2,
+      // 3.700 con IVA son 3.109 sin IVA; los costos ya se guardan sin IVA.
+      ingresosBrutos: 3700, ventasSinIva: 3109, costoMercaderia: 1600, margenBruto: 1509, clientesAtendidos: 2,
       ventasPorCategoria: [
         { name: 'Herramientas', total: 3000, value: 75 },
         { name: 'Sin categoría', total: 1000, value: 25 },

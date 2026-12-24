@@ -1,4 +1,5 @@
 import type {
+  AnularVentaForm,
   CreateVentaPayload,
   VentaResult,
   VentaListItem,
@@ -28,7 +29,7 @@ export const getVenta = async (id: string): Promise<VentaDetalle> => {
   return data;
 };
 
-export const anularVenta = async (id: string, motivo?: string): Promise<VentaDetalle> => {
-  const { data } = await api.post<VentaDetalle>(`/ventas/${id}/anular`, { motivo });
+export const anularVenta = async (id: string, payload: AnularVentaForm): Promise<VentaDetalle> => {
+  const { data } = await api.post<VentaDetalle>(`/ventas/${id}/anular`, payload);
   return data;
 };
