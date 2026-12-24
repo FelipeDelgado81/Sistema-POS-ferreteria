@@ -2,51 +2,98 @@ import { useState } from 'react';
 import { Loader2, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { MEDIO_LABEL } from '@/lib/mediosPago';
-import { clp, redondearEfectivo } from '@/lib/montos';
-import type { Cliente, MedioAbono } from '@/types';
-import { useFiadosClienteQuery, useRegistrarAbono } from '@/hooks/queries/useFiadosQuery';
+import { clp } from '@/lib/montos';
+import type { AbonoFiado, Cliente } from '@/types';
+import { useAuth } from '@/hooks/useAuth';
+import { useCorregirAbono, useFiadosClienteQuery, useRegistrarAbono } from '@/hooks/queries/useFiadosQuery';
+import { extractError } from '@/lib/errores';
 import Modal from '@/components/shared/Modal';
+import AbonoForm from './AbonoForm';
+import CorregirAbono from './CorregirAbono';
 
 interface Props {
   cliente: Cliente;
   onClose: () => void;
 }
 
-const MEDIOS: MedioAbono[] = ['efectivo', 'transferencia', 'tarjeta'];
-
-// En efectivo, la deuda completa se paga redondeada, y eso puede ser más que el saldo.
-const maximoAbono = (saldo: number, medio: MedioAbono) =>
-  medio === 'efectivo' ? Math.max(saldo, redondearEfectivo(saldo)) : saldo;
+// `abonando` vale esto cuando el pago es para toda la deuda.
+const TODO = 'todo';
 
 const fmtFecha = (iso: string) => new Date(iso).toLocaleDateString('es-CL');
 
 export default function FiadoDetalleModal({ cliente, onClose }: Props) {
   const { data: fiados = [], isLoading, error } = useFiadosClienteQuery(cliente.id);
-  const abonarMutation = useRegistrarAbono(cliente.id);
+  const { esAdmin } = useAuth();
+  const abonar = useRegistrarAbono(cliente.id);
+  const corregir = useCorregirAbono(cliente.id);
+  const errorGuardar = abonar.error ?? corregir.error;
 
-  const [abonoFiadoId, setAbonoFiadoId] = useState<string | null>(null);
-  const [monto, setMonto] = useState('');
-  const [notas, setNotas] = useState('');
-  const [medioPago, setMedioPago] = useState<MedioAbono>('efectivo');
+  const [abonando, setAbonando] = useState<string | null>(null);
+  const [corrigiendo, setCorrigiendo] = useState<string | null>(null);
 
   const pendientes = fiados.filter((f) => f.estado === 'pendiente');
   const saldoTotal = pendientes.reduce((sum, f) => sum + f.saldoPendiente, 0);
+  const montoPago = (pagoId: string) =>
+    fiados.flatMap((f) => f.abonos).reduce((sum, a) => (a.pagoId === pagoId && !a.anulado ? sum + a.monto : sum), 0);
 
-  const handleAbrirAbono = (fiadoId: string) => {
-    setAbonoFiadoId(fiadoId);
-    setMonto('');
-    setNotas('');
-    setMedioPago('efectivo');
+  const abrir = (que: { abono?: string; correccion?: string }) => {
+    abonar.reset();
+    corregir.reset();
+    setAbonando(que.abono ?? null);
+    setCorrigiendo(que.correccion ?? null);
   };
 
-  const handleAbonar = async (e: { preventDefault(): void }, fiadoId: string, saldo: number) => {
-    e.preventDefault();
-    const value = Number(monto);
-    if (!Number.isFinite(value) || value <= 0 || value > maximoAbono(saldo, medioPago)) return;
-    await abonarMutation.mutateAsync({ fiadoId, payload: { monto: value, medioPago, notas: notas || undefined } });
-    setAbonoFiadoId(null);
-    setMonto('');
-    setNotas('');
+  const formulario = (saldo: number, fiadoId?: string) => (
+    <AbonoForm
+      saldo={saldo}
+      guardando={abonar.isPending}
+      onCancelar={() => abrir({})}
+      onGuardar={(payload) => abonar.mutate({ fiadoId, payload }, { onSuccess: () => abrir({}) })}
+    />
+  );
+
+  const lineaAbono = (a: AbonoFiado) => {
+    const pago = montoPago(a.pagoId);
+    return (
+      <li key={a.id}>
+        <div className="flex justify-between gap-2">
+          <span className={cn(a.anulado && 'line-through')}>
+            {fmtFecha(a.fecha)} · {MEDIO_LABEL[a.medioPago]}
+            {a.notas ? ` · ${a.notas}` : ''}
+            {!a.anulado && pago !== a.monto && ` · parte de un pago de ${clp(pago)}`}
+          </span>
+          <span className="flex items-center gap-2 shrink-0">
+            {esAdmin && !a.anulado && corrigiendo !== a.id && (
+              <button
+                type="button"
+                onClick={() => abrir({ correccion: a.id })}
+                aria-label={`Corregir el abono de ${clp(pago)}`}
+                className="text-orange-700 hover:underline"
+              >
+                Corregir
+              </button>
+            )}
+            <span className={a.anulado ? 'line-through' : 'text-emerald-600 font-medium'}>{clp(a.monto)}</span>
+          </span>
+        </div>
+        {a.anulado && (
+          <p className="text-slate-400">
+            Anulado{a.anulado.por && ` por ${a.anulado.por}`}
+            {a.anulado.motivo && `: ${a.anulado.motivo}`}
+          </p>
+        )}
+        {corrigiendo === a.id && (
+          <CorregirAbono
+            abono={a}
+            montoPago={pago}
+            maximo={saldoTotal + pago}
+            guardando={corregir.isPending}
+            onCancelar={() => abrir({})}
+            onGuardar={(payload) => corregir.mutate({ pagoId: a.pagoId, payload }, { onSuccess: () => abrir({}) })}
+          />
+        )}
+      </li>
+    );
   };
 
   return (
@@ -64,10 +111,24 @@ export default function FiadoDetalleModal({ cliente, onClose }: Props) {
           </span>
         </div>
 
-        {abonarMutation.error && (
-          <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
-            {(abonarMutation.error as Error & { response?: { data?: { error?: string } } })
-              ?.response?.data?.error || 'No se pudo registrar el abono'}
+        {pendientes.length > 1 &&
+          (abonando === TODO ? (
+            <div className="border border-slate-200 rounded-lg p-4 space-y-2">
+              <p className="text-sm text-slate-600">El pago cubre primero la deuda más antigua.</p>
+              {formulario(saldoTotal)}
+            </div>
+          ) : (
+            <button
+              onClick={() => abrir({ abono: TODO })}
+              className="w-full py-2 text-sm bg-orange-600 hover:bg-orange-700 text-white font-medium rounded-lg transition-colors"
+            >
+              Abonar a toda la deuda
+            </button>
+          ))}
+
+        {errorGuardar && (
+          <p role="alert" className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            {extractError(errorGuardar)}
           </p>
         )}
 
@@ -137,83 +198,16 @@ export default function FiadoDetalleModal({ cliente, onClose }: Props) {
 
                   {fiado.abonos.length > 0 && (
                     <ul className="text-xs text-slate-500 space-y-1 border-t border-slate-100 pt-2">
-                      {fiado.abonos.map((a) => (
-                        <li key={a.id} className="flex justify-between gap-2">
-                          <span>
-                            {fmtFecha(a.fecha)} · {MEDIO_LABEL[a.medioPago]}
-                            {a.notas ? ` · ${a.notas}` : ''}
-                          </span>
-                          <span className="text-emerald-600 font-medium">{clp(a.monto)}</span>
-                        </li>
-                      ))}
+                      {fiado.abonos.map(lineaAbono)}
                     </ul>
                   )}
 
                   {fiado.estado === 'pendiente' &&
-                    (abonoFiadoId === fiado.id ? (
-                      <form
-                        onSubmit={(e) => handleAbonar(e, fiado.id, fiado.saldoPendiente)}
-                        className="border-t border-slate-100 pt-3 space-y-2"
-                      >
-                        <input
-                          type="number"
-                          autoFocus
-                          min={1}
-                          max={maximoAbono(fiado.saldoPendiente, medioPago)}
-                          step="any"
-                          placeholder={`Monto (máx ${clp(fiado.saldoPendiente)})`}
-                          value={monto}
-                          onChange={(e) => setMonto(e.target.value)}
-                          className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
-                        />
-                        <label className="flex items-center gap-2 text-sm text-slate-600">
-                          Pagado con
-                          <select
-                            value={medioPago}
-                            onChange={(e) => setMedioPago(e.target.value as MedioAbono)}
-                            className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
-                          >
-                            {MEDIOS.map((m) => (
-                              <option key={m} value={m}>{MEDIO_LABEL[m]}</option>
-                            ))}
-                          </select>
-                        </label>
-                        {medioPago === 'efectivo' && fiado.saldoPendiente > 5 && fiado.saldoPendiente % 10 !== 0 && (
-                          <p className="text-xs text-slate-500">
-                            En efectivo, toda la deuda se paga con {clp(redondearEfectivo(fiado.saldoPendiente))}.
-                          </p>
-                        )}
-                        <input
-                          type="text"
-                          placeholder="Notas (opcional)"
-                          value={notas}
-                          onChange={(e) => setNotas(e.target.value)}
-                          className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setAbonoFiadoId(null)}
-                            className="flex-1 py-1.5 text-sm bg-white border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition-colors"
-                          >
-                            Cancelar
-                          </button>
-                          <button
-                            type="submit"
-                            disabled={
-                              abonarMutation.isPending ||
-                              !(Number(monto) > 0 && Number(monto) <= maximoAbono(fiado.saldoPendiente, medioPago))
-                            }
-                            className="flex-1 py-1.5 text-sm bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
-                          >
-                            {abonarMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
-                            Registrar abono
-                          </button>
-                        </div>
-                      </form>
+                    (abonando === fiado.id ? (
+                      <div className="border-t border-slate-100 pt-3">{formulario(fiado.saldoPendiente, fiado.id)}</div>
                     ) : (
                       <button
-                        onClick={() => handleAbrirAbono(fiado.id)}
+                        onClick={() => abrir({ abono: fiado.id })}
                         className="w-full py-1.5 text-sm border border-orange-200 text-orange-700 font-medium rounded-lg hover:bg-orange-50 transition-colors"
                       >
                         Registrar abono

@@ -20,7 +20,7 @@ import {
 
 const olvidada: CajaActual = {
   id: 'caja-vieja', fecha: '2026-05-20', estado: 'abierta', fondoInicial: 1000,
-  ventasEfectivo: 500, ventasTarjeta: 0, ventasTransferencia: 0, ventasFiado: 0, ingresos: 0, retiros: 0,
+  ventasEfectivo: 500, ventasTarjeta: 0, ventasTransferencia: 0, ventasFiado: 0, abonosTarjeta: 0, abonosTransferencia: 0, ingresos: 0, retiros: 0,
   efectivoEsperado: 1500, efectivoFisico: null, diferencia: null,
   abiertaAt: '2026-05-20T13:00:00Z', cerradaAt: null,
   lineas: [{ hora: '2026-05-20T15:00:00Z', tipo: 'venta_efectivo', descripcion: 'Venta #abc', monto: 500, usuario: 'Ana' }],
@@ -79,4 +79,14 @@ it('un vendedor no ve los cierres anteriores', async () => {
   await screen.findByText('La caja de hoy no está abierta');
   expect(screen.queryByText('Cierres anteriores')).not.toBeInTheDocument();
   expect(getCierresCaja).not.toHaveBeenCalled();
+});
+
+it('muestra los abonos junto a lo vendido con tarjeta y transferencia, con el total para el banco', async () => {
+  vi.mocked(getCajaActual).mockResolvedValue({
+    ...olvidada, ventasTransferencia: 1000, abonosTransferencia: 700,
+    lineas: [{ hora: '2026-05-20T15:00:00Z', tipo: 'abono_transferencia', descripcion: 'Abono fiado - Eva', monto: 700, usuario: 'Ana' }],
+  });
+  abrir();
+  expect(await screen.findByText('+ $700 en abonos = $1.700')).toBeInTheDocument();
+  expect(screen.getByText('Abono Transferencia')).toBeInTheDocument();
 });

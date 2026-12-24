@@ -46,6 +46,10 @@ export interface AbonoFiado {
   fecha: string;
   notas: string | null;
   medioPago: MedioAbono;
+  // Un pago que cubre varias deudas deja un abono en cada una, con el mismo pagoId.
+  pagoId: string;
+  usuario: string | null;
+  anulado: { por: string | null; motivo: string | null } | null;
 }
 
 export interface Fiado {
@@ -65,6 +69,13 @@ export interface AbonoForm {
   monto: number;
   medioPago: MedioAbono;
   notas?: string;
+}
+
+// Con monto cero, el abono solo se anula.
+export interface CorregirAbonoForm {
+  monto: number;
+  medioPago: MedioAbono;
+  motivo?: string;
 }
 
 export interface Proveedor {
@@ -461,6 +472,8 @@ export type CajaLineaTipo =
   | 'venta_tarjeta'
   | 'venta_transferencia'
   | 'venta_fiado'
+  | 'abono_tarjeta'
+  | 'abono_transferencia'
   | 'devolucion'
   | 'ingreso'
   | 'retiro';
@@ -482,6 +495,9 @@ export interface CajaActual {
   ventasTarjeta: number;
   ventasTransferencia: number;
   ventasFiado: number;
+  // Pagos de deudas que hay que calzar con el banco. No son ventas.
+  abonosTarjeta: number;
+  abonosTransferencia: number;
   ingresos: number;
   retiros: number;
   efectivoEsperado: number;

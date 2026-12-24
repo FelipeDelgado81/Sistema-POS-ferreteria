@@ -172,7 +172,17 @@ create table if not exists abonos_fiados (
   monto numeric(12, 2) not null check (monto > 0),
   fecha timestamptz not null default now(),
   notas text,
-  medio_pago text not null default 'efectivo' check (medio_pago in ('efectivo', 'tarjeta', 'transferencia'))
+  medio_pago text not null default 'efectivo' check (medio_pago in ('efectivo', 'tarjeta', 'transferencia')),
+  -- Un pago que cubre varias deudas deja un abono en cada una, todos con el mismo pago_id.
+  pago_id uuid not null default gen_random_uuid(),
+  -- Lo que bajó la deuda: en efectivo puede diferir del monto por el redondeo.
+  monto_deuda numeric(12, 2) not null default 0,
+  usuario text,
+  -- Al corregir un abono, el nuevo conserva la fecha del pago. Esta es la de anotarlo.
+  registrado_at timestamptz not null default now(),
+  anulado_at timestamptz,
+  anulado_por text,
+  anulado_motivo text
 );
 
 create table if not exists caja_diaria (
@@ -274,6 +284,7 @@ create index if not exists idx_detalle_compras_producto_id on detalle_compras(pr
 create index if not exists idx_fiados_cliente_id on fiados(cliente_id);
 create index if not exists idx_fiados_venta_id on fiados(venta_id);
 create index if not exists idx_abonos_fiados_fiado_id on abonos_fiados(fiado_id);
+create index if not exists idx_abonos_fiados_pago_id on abonos_fiados(pago_id);
 create index if not exists idx_devoluciones_venta_id on devoluciones(venta_id);
 create index if not exists idx_detalle_devoluciones_devolucion_id on detalle_devoluciones(devolucion_id);
 create index if not exists idx_historial_precios_compra_producto_id on historial_precios_compra(producto_id);
@@ -731,6 +742,7 @@ begin
     from abonos_fiados
     join fiados on fiados.id = abonos_fiados.fiado_id
     where fiados.venta_id = p_venta_id
+    and abonos_fiados.anulado_at is null
   ) then
     raise exception 'La venta tiene abonos registrados: usa «Devolver productos»';
   end if;
@@ -870,7 +882,7 @@ begin
   end;
   if p_medio <> 'efectivo' then
     v_pagado_otro := v_pagado_otro + coalesce(
-      (select sum(a.monto) from abonos_fiados a where a.fiado_id = v_fiado_id and a.medio_pago = p_medio), 0
+      (select sum(a.monto) from abonos_fiados a where a.fiado_id = v_fiado_id and a.medio_pago = p_medio and a.anulado_at is null), 0
     );
   end if;
   otro := least(monto - deuda, greatest(v_pagado_otro - v_previo.otro, 0));
@@ -979,6 +991,122 @@ $$ language plpgsql;
 
 alter function devolver_productos(uuid, jsonb, text, text, uuid, text) set search_path = public;
 
+-- Reparte un pago entre las deudas de la lista, en ese orden.
+create or replace function repartir_abono(
+  p_fiados uuid[],
+  p_monto numeric,
+  p_medio_pago text,
+  p_notas text,
+  p_usuario text,
+  p_pago_id uuid,
+  p_fecha timestamptz default now()
+)
+returns void as $$
+declare
+  v_fiado record;
+  v_total numeric;
+  v_mayor uuid;
+  v_redondeo numeric := 0;
+  v_resto numeric;
+  v_deuda numeric;
+begin
+  if p_monto is null or p_monto <= 0 then
+    raise exception 'El monto del abono debe ser mayor a cero';
+  end if;
+
+  perform 1 from fiados where id = any(p_fiados) order by id for update;
+
+  select sum(saldo_pendiente), (array_agg(id order by saldo_pendiente desc))[1]
+  into v_total, v_mayor
+  from fiados
+  where id = any(p_fiados) and estado = 'pendiente';
+
+  -- El saldo completo en efectivo se paga redondeado: los pesos sueltos no quedan como
+  -- deuda. La diferencia se anota en la deuda más grande.
+  if p_medio_pago = 'efectivo' and p_monto = redondear_efectivo(v_total) then
+    v_redondeo := p_monto - v_total;
+  elsif v_total is null or p_monto > v_total then
+    raise exception 'El abono supera el saldo pendiente';
+  end if;
+  v_resto := p_monto - v_redondeo;
+
+  for v_fiado in
+    select id, saldo_pendiente
+    from fiados
+    where id = any(p_fiados) and estado = 'pendiente'
+    order by array_position(p_fiados, id)
+  loop
+    exit when v_resto <= 0;
+    v_deuda := least(v_fiado.saldo_pendiente, v_resto);
+    v_resto := v_resto - v_deuda;
+
+    insert into abonos_fiados (fiado_id, monto, monto_deuda, notas, medio_pago, usuario, pago_id, fecha)
+    values (
+      v_fiado.id,
+      v_deuda + case when v_fiado.id = v_mayor then v_redondeo else 0 end,
+      v_deuda,
+      nullif(trim(p_notas), ''),
+      p_medio_pago,
+      p_usuario,
+      p_pago_id,
+      p_fecha
+    );
+
+    update fiados
+    set saldo_pendiente = saldo_pendiente - v_deuda,
+        estado = case when saldo_pendiente = v_deuda then 'pagado' else estado end
+    where id = v_fiado.id;
+  end loop;
+end;
+$$ language plpgsql;
+
+alter function repartir_abono(uuid[], numeric, text, text, text, uuid, timestamptz) set search_path = public;
+revoke execute on function repartir_abono(uuid[], numeric, text, text, text, uuid, timestamptz) from public;
+
+create or replace function cobrar_fiados(
+  p_cliente_id uuid,
+  p_fiados uuid[],
+  p_monto numeric,
+  p_notas text,
+  p_usuario text,
+  p_medio_pago text
+)
+returns uuid as $$
+declare
+  v_pago_id uuid := gen_random_uuid();
+  v_caja_id uuid;
+begin
+  perform repartir_abono(p_fiados, p_monto, p_medio_pago, p_notas, p_usuario, v_pago_id);
+
+  -- Solo el efectivo entra a la caja: contar una transferencia la descuadraría.
+  if p_medio_pago = 'efectivo' then
+    select id into v_caja_id
+    from caja_diaria
+    where fecha = (now() at time zone 'America/Santiago')::date
+    and estado = 'abierta'
+    for share;
+
+    if v_caja_id is null then
+      raise exception 'No hay una caja abierta hoy para registrar el abono';
+    end if;
+
+    insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario)
+    values (
+      v_caja_id,
+      'ingreso',
+      p_monto,
+      'Abono fiado - ' || coalesce((select razon_social from clientes where id = p_cliente_id), 'Cliente'),
+      p_usuario
+    );
+  end if;
+
+  return v_pago_id;
+end;
+$$ language plpgsql;
+
+alter function cobrar_fiados(uuid, uuid[], numeric, text, text, text) set search_path = public;
+revoke execute on function cobrar_fiados(uuid, uuid[], numeric, text, text, text) from public;
+
 create or replace function registrar_abono(
   p_fiado_id uuid,
   p_monto numeric,
@@ -989,19 +1117,9 @@ create or replace function registrar_abono(
 returns uuid as $$
 declare
   v_fiado fiados%rowtype;
-  v_caja_id uuid;
-  v_abono_id uuid;
-  v_nuevo_saldo numeric;
-  v_cliente_nombre text;
+  v_pago_id uuid;
 begin
-  if p_monto is null or p_monto <= 0 then
-    raise exception 'El monto del abono debe ser mayor a cero';
-  end if;
-
-  select * into v_fiado
-  from fiados
-  where id = p_fiado_id
-  for update;
+  select * into v_fiado from fiados where id = p_fiado_id for update;
 
   if not found then
     raise exception 'Fiado no encontrado';
@@ -1011,57 +1129,156 @@ begin
     raise exception 'El fiado no está pendiente';
   end if;
 
-  -- El saldo completo en efectivo se paga redondeado: los pesos sueltos no quedan como deuda.
-  if p_medio_pago = 'efectivo' and p_monto = redondear_efectivo(v_fiado.saldo_pendiente) then
-    v_nuevo_saldo := 0;
-  elsif p_monto > v_fiado.saldo_pendiente then
-    raise exception 'El abono supera el saldo pendiente';
-  else
-    v_nuevo_saldo := v_fiado.saldo_pendiente - p_monto;
-  end if;
-
-  -- Solo el efectivo entra a la caja: contar una transferencia la descuadraría.
-  if p_medio_pago = 'efectivo' then
-    select id into v_caja_id
-    from caja_diaria
-    where fecha = (now() at time zone 'America/Santiago')::date
-    and estado = 'abierta'
-    limit 1;
-
-    if v_caja_id is null then
-      raise exception 'No hay una caja abierta hoy para registrar el abono';
-    end if;
-  end if;
-
-  insert into abonos_fiados (fiado_id, monto, notas, medio_pago)
-  values (p_fiado_id, p_monto, nullif(trim(p_notas), ''), p_medio_pago)
-  returning id into v_abono_id;
-
-  update fiados
-  set saldo_pendiente = v_nuevo_saldo,
-      estado = case when v_nuevo_saldo = 0 then 'pagado' else estado end
-  where id = p_fiado_id;
-
-  if v_caja_id is not null then
-    select razon_social into v_cliente_nombre
-    from clientes
-    where id = v_fiado.cliente_id;
-
-    insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario)
-    values (
-      v_caja_id,
-      'ingreso',
-      p_monto,
-      'Abono fiado - ' || coalesce(v_cliente_nombre, 'Cliente'),
-      p_usuario
-    );
-  end if;
-
-  return v_abono_id;
+  v_pago_id := cobrar_fiados(v_fiado.cliente_id, array[p_fiado_id], p_monto, p_notas, p_usuario, p_medio_pago);
+  return (select id from abonos_fiados where pago_id = v_pago_id);
 end;
 $$ language plpgsql;
 
 alter function registrar_abono(uuid, numeric, text, text, text) set search_path = public;
+
+-- Un solo pago para todo lo que debe el cliente, desde lo más antiguo.
+create or replace function registrar_abono_cliente(
+  p_cliente_id uuid,
+  p_monto numeric,
+  p_notas text default null,
+  p_usuario text default null,
+  p_medio_pago text default 'efectivo'
+)
+returns uuid as $$
+declare
+  v_fiados uuid[];
+begin
+  select array_agg(id order by fecha, id) into v_fiados
+  from fiados
+  where cliente_id = p_cliente_id and estado = 'pendiente';
+
+  if v_fiados is null then
+    raise exception 'El cliente no tiene deuda pendiente';
+  end if;
+
+  return cobrar_fiados(p_cliente_id, v_fiados, p_monto, p_notas, p_usuario, p_medio_pago);
+end;
+$$ language plpgsql;
+
+alter function registrar_abono_cliente(uuid, numeric, text, text, text) set search_path = public;
+revoke execute on function registrar_abono_cliente(uuid, numeric, text, text, text) from public;
+
+-- Anula un pago mal registrado y, si `p_monto` es mayor que cero, anota el correcto en
+-- su lugar, con la fecha del original.
+create or replace function corregir_abono(
+  p_pago_id uuid,
+  p_monto numeric,
+  p_medio_pago text,
+  p_motivo text default null,
+  p_usuario text default null
+)
+returns uuid as $$
+declare
+  v_fiados uuid[];
+  v_pago record;
+  v_caja caja_diaria%rowtype;
+  v_cliente_id uuid;
+  v_descripcion text;
+  v_saldo numeric;
+  v_pago_nuevo uuid;
+begin
+  if p_monto is null or p_monto < 0 then
+    raise exception 'El monto correcto debe ser cero o más';
+  end if;
+
+  perform 1
+  from fiados
+  where id in (select fiado_id from abonos_fiados where pago_id = p_pago_id)
+  order by id
+  for update;
+
+  select array_agg(f.id order by f.fecha, f.id), (array_agg(f.cliente_id))[1]
+  into v_fiados, v_cliente_id
+  from abonos_fiados a
+  join fiados f on f.id = a.fiado_id
+  where a.pago_id = p_pago_id and a.anulado_at is null;
+
+  if v_fiados is null then
+    raise exception 'El abono no existe o ya se corrigió';
+  end if;
+
+  if exists (
+    select 1
+    from devoluciones d
+    join fiados f on f.venta_id = d.venta_id
+    where f.id = any(v_fiados) and d.monto > d.monto_deuda
+  ) then
+    raise exception 'Ya se devolvió plata de esta venta: el abono no se puede corregir';
+  end if;
+
+  select sum(monto) as monto, min(medio_pago) as medio, min(notas) as notas, min(fecha) as fecha
+  into v_pago
+  from abonos_fiados
+  where pago_id = p_pago_id;
+
+  -- El efectivo se corrige en la caja del día en que se recibió. Si es de otro día y ya
+  -- se cerró, el error quedó como faltante o sobrante en ese cierre: no se toca ninguna.
+  if v_pago.medio = 'efectivo' or (p_monto > 0 and p_medio_pago = 'efectivo') then
+    select * into v_caja
+    from caja_diaria
+    where fecha = (v_pago.fecha at time zone 'America/Santiago')::date
+    for share;
+
+    if v_caja.estado = 'cerrada' and v_caja.fecha = (now() at time zone 'America/Santiago')::date then
+      raise exception 'La caja de hoy está cerrada: reábrela para corregir un abono en efectivo';
+    end if;
+  end if;
+
+  update fiados f
+  set saldo_pendiente = f.saldo_pendiente + a.monto_deuda,
+      estado = 'pendiente'
+  from abonos_fiados a
+  where a.pago_id = p_pago_id and a.fiado_id = f.id;
+
+  update abonos_fiados
+  set anulado_at = now(),
+      anulado_por = p_usuario,
+      anulado_motivo = nullif(trim(p_motivo), '')
+  where pago_id = p_pago_id;
+
+  v_descripcion := 'Corrección de abono - ' || coalesce((select razon_social from clientes where id = v_cliente_id), 'Cliente');
+
+  if v_pago.medio = 'efectivo' and v_caja.estado = 'abierta' then
+    insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario)
+    values (v_caja.id, 'retiro', v_pago.monto, v_descripcion, p_usuario);
+  end if;
+
+  if p_monto = 0 then
+    return null;
+  end if;
+
+  -- Si lo recibido era más que esas deudas, sigue con las otras del cliente.
+  select sum(saldo_pendiente) into v_saldo from fiados where id = any(v_fiados);
+  if p_monto > v_saldo and not (p_medio_pago = 'efectivo' and p_monto = redondear_efectivo(v_saldo)) then
+    v_fiados := v_fiados || coalesce(
+      (
+        select array_agg(id order by fecha, id)
+        from fiados
+        where cliente_id = v_cliente_id and estado = 'pendiente' and id <> all(v_fiados)
+      ),
+      '{}'
+    );
+  end if;
+
+  v_pago_nuevo := gen_random_uuid();
+  perform repartir_abono(v_fiados, p_monto, p_medio_pago, v_pago.notas, p_usuario, v_pago_nuevo, v_pago.fecha);
+
+  if p_medio_pago = 'efectivo' and v_caja.estado = 'abierta' then
+    insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario)
+    values (v_caja.id, 'ingreso', p_monto, v_descripcion, p_usuario);
+  end if;
+
+  return v_pago_nuevo;
+end;
+$$ language plpgsql;
+
+alter function corregir_abono(uuid, numeric, text, text, text) set search_path = public;
+revoke execute on function corregir_abono(uuid, numeric, text, text, text) from public;
 
 create or replace function registrar_ingreso(
   p_proveedor_id uuid,
