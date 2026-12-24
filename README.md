@@ -64,6 +64,17 @@ npm run dev:web
 En `.env.local` usa `VITE_API_URL=http://localhost:3001/api` y
 `CORS_ORIGINS=http://localhost:5173`.
 
+Base de datos local (PostgreSQL 17), una sola vez:
+
+```bash
+createuser --pwprompt ferreteria
+createdb --owner=ferreteria --template=template0 --encoding=UTF8 --locale-provider=icu --icu-locale=es-CL ferreteria
+psql -d ferreteria -f supabase/roles-locales.sql
+psql -h localhost -U ferreteria -d ferreteria -v ON_ERROR_STOP=1 -f supabase/schema.sql
+```
+
+La clave elegida va en `DATABASE_URL`, dentro de `.env.local`.
+
 Para preparar variables locales:
 
 ```bash

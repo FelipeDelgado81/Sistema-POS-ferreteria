@@ -1,9 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment node
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
+import { base } from './pgFalso';
 import { consultas, reiniciar, rpc, usarRol } from './supabaseFalso';
 import { createApp } from '../../../server/app';
 
 vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
+vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
 const llamar = (metodo: 'get' | 'post' | 'put' | 'delete', ruta: string, body = {}) => {
@@ -11,7 +14,12 @@ const llamar = (metodo: 'get' | 'post' | 'put' | 'delete', ruta: string, body = 
   return metodo === 'get' ? req : req.send(body);
 };
 
-beforeEach(reiniciar);
+beforeEach(() => {
+  reiniciar();
+  vi.stubEnv('DATABASE_URL', 'postgres://prueba');
+});
+
+afterAll(() => base.db.close());
 
 const SOLO_ADMIN = [
   ['post', '/api/ventas/v1/anular'],

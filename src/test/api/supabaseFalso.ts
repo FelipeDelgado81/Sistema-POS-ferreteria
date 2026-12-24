@@ -18,7 +18,7 @@ export function usarRol(role?: string) {
   getUser.mockResolvedValue({
     data: {
       user: {
-        id: 'usuario-1',
+        id: '11111111-1111-1111-1111-111111111111',
         email: 'ana@prueba.cl',
         app_metadata: role ? { role } : {},
         user_metadata: { name: 'Ana' },

@@ -38,7 +38,7 @@ describe('POST /api/ventas', () => {
       p_cliente_id: null,
       p_monto_recibido: 2000,
       p_total_esperado: 1800,
-      p_usuario_id: 'usuario-1',
+      p_usuario_id: '11111111-1111-1111-1111-111111111111',
       p_usuario_nombre: 'Ana',
     });
   });
@@ -88,7 +88,7 @@ describe('POST /api/ventas/:id/anular', () => {
     expect(rpc).toHaveBeenCalledWith('anular_venta', {
       p_venta_id: 'v1',
       p_motivo: 'Error',
-      p_usuario_id: 'usuario-1',
+      p_usuario_id: '11111111-1111-1111-1111-111111111111',
       p_usuario_nombre: 'Ana',
     });
   });

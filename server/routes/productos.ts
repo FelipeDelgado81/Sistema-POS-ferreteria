@@ -1,15 +1,13 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
+import { consultar } from '../lib/db';
 import { asyncHandler, createHttpError } from '../lib/http';
-import { leerTodo } from '../lib/paginar';
-import { getSupabaseAdmin, unwrapSupabaseResult } from '../lib/supabase';
 import {
-  PRODUCTOS_SELECT,
   mapProductoFromDb,
-  mapProductoToDb,
+  productoToDb,
+  resolverCategorias,
+  selectProductos,
   validateProductoPayload,
-  resolveCategoriasBulk,
-  buildProductoRowBulk,
 } from '../lib/productos';
 
 const router = Router();
@@ -18,21 +16,15 @@ router.use(requireAuth);
 
 const MAX_IMPORT = 1000;
 
-// Consulta en lotes qué códigos ya existen (evita URLs gigantes con muchos `in`).
-async function fetchCodigosExistentes(
-  supabase: ReturnType<typeof getSupabaseAdmin>,
-  codigos: string[],
-): Promise<Set<string>> {
-  const existentes = new Set<string>();
-  const CHUNK = 300;
-  for (let i = 0; i < codigos.length; i += CHUNK) {
-    const lote = codigos.slice(i, i + CHUNK);
-    const rows = unwrapSupabaseResult(
-      await supabase.from('productos').select('codigo_barra').in('codigo_barra', lote),
-    ) as { codigo_barra: string }[];
-    for (const r of rows) existentes.add(r.codigo_barra);
-  }
-  return existentes;
+const COLUMNAS = `codigo_barra, nombre, descripcion, categoria_id, proveedor_id, precio_compra,
+  precio_venta_minorista, precio_venta_mayorista, stock, stock_minimo, activo`;
+
+// Convierte un arreglo JSON ($1) en filas con los tipos de la tabla.
+const FILAS = `select ${COLUMNAS} from jsonb_populate_recordset(null::productos, $1::jsonb)`;
+
+function unProducto(filas: Record<string, any>[]) {
+  if (filas.length === 0) throw createHttpError(404, 'Producto no encontrado');
+  return mapProductoFromDb(filas[0]);
 }
 
 router.post(
@@ -47,7 +39,6 @@ router.post(
       throw createHttpError(400, `Máximo ${MAX_IMPORT} productos por importación`);
     }
 
-    const supabase = getSupabaseAdmin();
     const errores: { fila: number; mensaje: string }[] = [];
     const validos: Record<string, any>[] = [];
 
@@ -65,52 +56,38 @@ router.post(
       return;
     }
 
-    const catMap = await resolveCategoriasBulk(
-      supabase,
-      validos.filter((p) => !p.categoryId).map((p) => String(p.category || '').trim()),
-    );
+    const categorias = await resolverCategorias(validos);
 
     // Deduplicar por código dentro del archivo (la última fila gana).
-    const porCodigo = new Map<string, Record<string, any>>();
-    for (const p of validos) {
-      const row = buildProductoRowBulk(p, catMap);
-      porCodigo.set(row.codigo_barra, row);
-    }
-    const rows = Array.from(porCodigo.values());
+    const porCodigo = new Map(validos.map((p) => [String(p.code).trim(), productoToDb(p, categorias)]));
 
-    const existentes = await fetchCodigosExistentes(
-      supabase,
-      rows.map((r) => r.codigo_barra),
-    );
-
-    const nuevos = rows.filter((r) => !existentes.has(r.codigo_barra));
     // A los que ya existen no se les toca el stock (solo cambia por ventas,
     // ingresos, anulaciones o ajustes) ni el proveedor, que no viene en el CSV.
-    const actualizados = rows
-      .filter((r) => existentes.has(r.codigo_barra))
-      .map(({ stock: _stock, proveedor_id: _proveedor, ...resto }) => resto);
+    // xmax vale 0 solo en las filas recién creadas.
+    const filas = await consultar<{ creado: boolean }>(
+      `insert into productos (${COLUMNAS}) ${FILAS}
+       on conflict (codigo_barra) do update set
+         nombre = excluded.nombre,
+         descripcion = excluded.descripcion,
+         categoria_id = excluded.categoria_id,
+         precio_compra = excluded.precio_compra,
+         precio_venta_minorista = excluded.precio_venta_minorista,
+         precio_venta_mayorista = excluded.precio_venta_mayorista,
+         stock_minimo = excluded.stock_minimo,
+         activo = excluded.activo
+       returning xmax = 0 as creado`,
+      [JSON.stringify([...porCodigo.values()])],
+    );
+    const creados = filas.filter((f) => f.creado).length;
 
-    if (nuevos.length > 0) {
-      unwrapSupabaseResult(await supabase.from('productos').insert(nuevos));
-    }
-    if (actualizados.length > 0) {
-      unwrapSupabaseResult(
-        await supabase.from('productos').upsert(actualizados, { onConflict: 'codigo_barra' }),
-      );
-    }
-
-    res.status(200).json({ creados: nuevos.length, actualizados: actualizados.length, errores });
+    res.status(200).json({ creados, actualizados: filas.length - creados, errores });
   }),
 );
 
 router.get(
   '/',
   asyncHandler(async (_req, res) => {
-    const supabase = getSupabaseAdmin();
-    const productos = await leerTodo(() =>
-      supabase.from('productos').select(PRODUCTOS_SELECT).order('nombre'),
-    );
-
+    const productos = await consultar(`${selectProductos()} order by p.nombre, p.id`);
     res.status(200).json(productos.map(mapProductoFromDb));
   }),
 );
@@ -119,26 +96,23 @@ router.post(
   '/',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const supabase = getSupabaseAdmin();
-    const productoDb = await mapProductoToDb(supabase, req.body);
+    validateProductoPayload(req.body);
+    const producto = productoToDb(req.body, await resolverCategorias([req.body]));
 
-    const producto = unwrapSupabaseResult(
-      await supabase.from('productos').insert(productoDb).select(PRODUCTOS_SELECT).single(),
+    const filas = await consultar(
+      `with nuevo as (insert into productos (${COLUMNAS}) ${FILAS} returning *)
+       ${selectProductos('nuevo')}`,
+      [JSON.stringify([producto])],
     );
 
-    res.status(201).json(mapProductoFromDb(producto as any));
+    res.status(201).json(unProducto(filas));
   }),
 );
 
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const supabase = getSupabaseAdmin();
-    const producto = unwrapSupabaseResult(
-      await supabase.from('productos').select(PRODUCTOS_SELECT).eq('id', req.params.id).single(),
-    );
-
-    res.status(200).json(mapProductoFromDb(producto as any));
+    res.status(200).json(unProducto(await consultar(`${selectProductos()} where p.id = $1`, [req.params.id])));
   }),
 );
 
@@ -146,20 +120,27 @@ router.put(
   '/:id',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const supabase = getSupabaseAdmin();
-    // El stock no se edita aquí: pisaría las ventas hechas con el formulario abierto.
-    const { stock: _stock, ...productoDb } = await mapProductoToDb(supabase, req.body);
+    validateProductoPayload(req.body);
+    const p = productoToDb(req.body, await resolverCategorias([req.body]));
 
-    const producto = unwrapSupabaseResult(
-      await supabase
-        .from('productos')
-        .update(productoDb)
-        .eq('id', req.params.id)
-        .select(PRODUCTOS_SELECT)
-        .single(),
+    // El stock no se edita aquí: pisaría las ventas hechas con el formulario abierto.
+    const filas = await consultar(
+      `with editado as (
+         update productos set
+           codigo_barra = $2, nombre = $3, descripcion = $4, categoria_id = $5, proveedor_id = $6,
+           precio_compra = $7, precio_venta_minorista = $8, precio_venta_mayorista = $9,
+           stock_minimo = $10, activo = $11
+         where id = $1
+         returning *
+       )
+       ${selectProductos('editado')}`,
+      [
+        req.params.id, p.codigo_barra, p.nombre, p.descripcion, p.categoria_id, p.proveedor_id,
+        p.precio_compra, p.precio_venta_minorista, p.precio_venta_mayorista, p.stock_minimo, p.activo,
+      ],
     );
 
-    res.status(200).json(mapProductoFromDb(producto as any));
+    res.status(200).json(unProducto(filas));
   }),
 );
 
@@ -167,8 +148,7 @@ router.delete(
   '/:id',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const supabase = getSupabaseAdmin();
-    unwrapSupabaseResult(await supabase.from('productos').delete().eq('id', req.params.id));
+    unProducto(await consultar('delete from productos where id = $1 returning *', [req.params.id]));
     res.status(200).json({ success: true });
   }),
 );
@@ -185,16 +165,9 @@ router.post(
     }
     if (!motivo) throw createHttpError(400, 'El motivo es obligatorio');
 
-    const id = unwrapSupabaseResult(
-      await getSupabaseAdmin().rpc('ajustar_stock', {
-        p_producto_id: req.params.id,
-        p_stock_visto: stockVisto,
-        p_stock_contado: stockContado,
-        p_motivo: motivo,
-        p_usuario_id: req.user?.id,
-        p_usuario_nombre: req.user?.name,
-      }),
-    );
+    const [{ id }] = await consultar('select ajustar_stock($1, $2, $3, $4, $5, $6) as id', [
+      req.params.id, stockVisto, stockContado, motivo, req.user?.id, req.user?.name,
+    ]);
 
     res.status(201).json({ id });
   }),

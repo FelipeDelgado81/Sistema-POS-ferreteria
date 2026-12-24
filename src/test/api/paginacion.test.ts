@@ -20,24 +20,18 @@ function tablaGrande(tabla: string, fila: (i: number) => object, total: number) 
 beforeEach(reiniciar);
 
 describe('listas de más de 1.000 filas', () => {
-  it.each([999, 1000, 2500])('GET /api/productos entrega los %i productos', async (total) => {
-    tablaGrande('productos', (i) => ({ id: `p${i}`, nombre: `Producto ${i}` }), total);
-    const res = await get('/api/productos');
-    expect(res.body).toHaveLength(total);
-    expect(new Set(res.body.map((p: { id: string }) => p.id)).size).toBe(total);
+  it.each([999, 1000, 2500])('GET /api/clientes entrega los %i clientes', async (total) => {
+    tablaGrande('clientes', (i) => ({ id: `c${i}` }), total);
+    const { body } = await get('/api/clientes');
+    expect(new Set(body.map((c: { id: string }) => c.id)).size).toBe(total);
   });
 
   it('pagina con un orden sin empates', async () => {
-    tablaGrande('productos', (i) => ({ id: `p${i}` }), 1500);
-    await get('/api/productos');
+    tablaGrande('clientes', (i) => ({ id: `c${i}` }), 1500);
+    await get('/api/clientes');
     for (const { llamadas } of consultas) {
       expect(llamadas.filter(([m]) => m === 'order').at(-1)).toEqual(['order', 'id']);
     }
-  });
-
-  it('GET /api/clientes entrega todos los clientes', async () => {
-    tablaGrande('clientes', (i) => ({ id: `c${i}` }), 1200);
-    expect((await get('/api/clientes')).body).toHaveLength(1200);
   });
 
   it('la caja suma todas las ventas', async () => {

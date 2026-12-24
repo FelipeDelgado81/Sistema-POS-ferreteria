@@ -1,82 +1,197 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment node
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
-import { consultas, reiniciar, responderTabla, rpc, usarRol } from './supabaseFalso';
+import { base } from './pgFalso';
+import { reiniciar, usarRol } from './supabaseFalso';
 import { createApp } from '../../../server/app';
 
 vi.mock('@supabase/supabase-js', () => import('./supabaseFalso'));
+vi.mock('pg', () => import('./pgFalso'));
 
 const app = createApp();
-const enviar = (metodo: 'post' | 'put', ruta: string, body: object) =>
-  request(app)[metodo](ruta).set('Authorization', 'Bearer token').send(body);
-const escrito = (metodo: string) =>
-  consultas
-    .filter((c) => c.tabla === 'productos')
-    .flatMap((c) => c.llamadas)
-    .filter(([m]) => m === metodo)
-    .map(([, datos]) => datos as any);
+const llamar = (metodo: 'get' | 'post' | 'put' | 'delete', ruta: string, body?: object) => {
+  const req = request(app)[metodo](`/api/productos${ruta}`).set('Authorization', 'Bearer token');
+  return body ? req.send(body) : req;
+};
 
-const producto = { code: '1', name: 'Martillo', category: 'Herramientas', categoryId: 'cat', stock: 7 };
+const martillo = {
+  code: '1',
+  name: 'Martillo',
+  category: 'Herramientas',
+  priceBuy: 3000,
+  priceRetail: 5990,
+  priceWholesale: 4990,
+  stock: 7,
+  minStock: 2,
+};
+const NO_EXISTE = '00000000-0000-0000-0000-000000000000';
 
-beforeEach(() => {
+const crear = async (cambios = {}) => (await llamar('post', '', { ...martillo, ...cambios })).body;
+const enBase = async (code = '1') =>
+  (await base.filas('select * from productos where codigo_barra = $1', [code]))[0];
+
+beforeEach(async () => {
   reiniciar();
-  responderTabla('categorias', () => [{ id: 'cat', nombre: 'Herramientas' }]);
+  vi.stubEnv('DATABASE_URL', 'postgres://prueba');
+  await base.db.exec("truncate productos, proveedores cascade; delete from categorias where nombre = 'Jardín'");
 });
 
-describe('stock de productos', () => {
-  it('al crear guarda el stock inicial', async () => {
-    responderTabla('productos', () => ({ id: 'p1' }));
-    await enviar('post', '/api/productos', producto);
-    expect(escrito('insert')[0].stock).toBe(7);
+afterAll(() => base.db.close());
+
+describe('crear y leer productos', () => {
+  it('guarda el producto y lo devuelve con su categoría y números', async () => {
+    const res = await llamar('post', '', martillo);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ ...martillo, description: '', proveedorId: null, active: true });
+    expect((await llamar('get', `/${res.body.id}`)).body).toEqual(res.body);
   });
 
-  it('al editar no envía el stock', async () => {
-    responderTabla('productos', () => ({ id: 'p1' }));
-    await enviar('put', '/api/productos/p1', producto);
-    expect(escrito('update')[0]).toMatchObject({ nombre: 'Martillo' });
-    expect(escrito('update')[0]).not.toHaveProperty('stock');
+  it('crea la categoría si no existe', async () => {
+    expect((await crear({ category: 'Jardín' })).category).toBe('Jardín');
+    expect((await crear({ code: '2', category: 'Jardín' })).category).toBe('Jardín');
   });
 
-  it('al importar, solo los productos nuevos reciben stock', async () => {
-    responderTabla('productos', () => [{ codigo_barra: '1' }]);
-    const res = await enviar('post', '/api/productos/bulk', {
-      productos: [producto, { ...producto, code: '2' }],
+  it('rechaza un código repetido con un mensaje entendible', async () => {
+    await crear();
+    const res = await llamar('post', '', martillo);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Ya existe un registro con ese código o nombre');
+  });
+
+  it.each([{ priceRetail: 'abc' }, { stock: -1 }, { name: ' ' }, { category: '' }])(
+    'rechaza datos inválidos: %o',
+    async (cambio) => {
+      expect((await llamar('post', '', { ...martillo, ...cambio })).status).toBe(400);
+      expect(await base.contar('productos')).toBe(0);
+    },
+  );
+
+  it('trata el texto como dato, no como SQL', async () => {
+    const name = "x'); drop table productos; --";
+    expect((await crear({ name })).name).toBe(name);
+    expect(await base.contar('productos')).toBe(1);
+  });
+
+  it('lista ordenado por nombre y sin límite de 1.000', async () => {
+    await base.db.exec(
+      "insert into productos (codigo_barra, nombre) select 'c' || i, 'P' || lpad(i::text, 5, '0') from generate_series(1, 2500) i",
+    );
+    const { body } = await llamar('get', '');
+    expect(body).toHaveLength(2500);
+    expect(body[0].name).toBe('P00001');
+    expect(body[2499].name).toBe('P02500');
+  });
+});
+
+describe('editar y borrar', () => {
+  it('cambia los datos pero no el stock', async () => {
+    const { id } = await crear();
+    const res = await llamar('put', `/${id}`, { ...martillo, name: 'Mazo', stock: 99 });
+    expect(res.body).toMatchObject({ name: 'Mazo', stock: 7 });
+  });
+
+  it('permite cambiar la categoría aunque el formulario traiga el id anterior', async () => {
+    const producto = await crear();
+    const res = await llamar('put', `/${producto.id}`, { ...producto, category: 'Pintura' });
+    expect(res.body.category).toBe('Pintura');
+  });
+
+  it.each(['get', 'put', 'delete'] as const)('%s de un producto que no existe da 404', async (metodo) => {
+    const res = await llamar(metodo, `/${NO_EXISTE}`, metodo === 'put' ? martillo : undefined);
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe('Producto no encontrado');
+  });
+
+  it('borra un producto', async () => {
+    const { id } = await crear();
+    expect((await llamar('delete', `/${id}`)).body).toEqual({ success: true });
+    expect(await base.contar('productos')).toBe(0);
+  });
+
+  it('explica por qué no borra un producto con ingresos', async () => {
+    const { id } = await crear();
+    const compra = await base.insertar('insert into compras (total) values (0) returning id');
+    await base.filas(
+      'insert into detalle_compras (compra_id, producto_id, cantidad, costo_unitario, total) values ($1, $2, 1, 1, 1)',
+      [compra, id],
+    );
+    const res = await llamar('delete', `/${id}`);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('No se puede completar: hay otros registros relacionados');
+  });
+});
+
+describe('importar', () => {
+  it('crea los nuevos y actualiza los existentes sin tocar stock ni proveedor', async () => {
+    const proveedorId = await base.insertar(
+      "insert into proveedores (razon_social) values ('Prov') returning id",
+    );
+    await crear({ proveedorId });
+    const res = await llamar('post', '/bulk', {
+      productos: [
+        { ...martillo, name: 'Martillo nuevo', stock: 50 },
+        { ...martillo, code: '2', category: 'Jardín', stock: 4 },
+        { ...martillo, code: '3', priceBuy: -1 },
+      ],
     });
     expect(res.body).toMatchObject({ creados: 1, actualizados: 1 });
-    expect(escrito('insert')[0]).toEqual([expect.objectContaining({ codigo_barra: '2', stock: 7 })]);
-    const [[existente]] = escrito('upsert');
-    expect(existente.codigo_barra).toBe('1');
-    expect(existente).not.toHaveProperty('stock');
-    expect(existente).not.toHaveProperty('proveedor_id');
+    expect(res.body.errores).toEqual([{ fila: 3, mensaje: expect.stringContaining('priceBuy') }]);
+    expect(await enBase('1')).toMatchObject({ nombre: 'Martillo nuevo', stock: 7, proveedor_id: proveedorId });
+    expect(await enBase('2')).toMatchObject({ stock: 4 });
+  });
+
+  it('si un código se repite en el archivo, gana la última fila', async () => {
+    const res = await llamar('post', '/bulk', { productos: [martillo, { ...martillo, name: 'Último' }] });
+    expect(res.body).toMatchObject({ creados: 1, actualizados: 0 });
+    expect((await enBase()).nombre).toBe('Último');
   });
 });
 
-describe('POST /api/productos/:id/ajuste', () => {
+describe('ajustar stock', () => {
   const ajuste = { stockVisto: 7, stockContado: 5, motivo: ' Conteo ' };
 
-  it('registra el ajuste con su motivo y usuario', async () => {
-    const res = await enviar('post', '/api/productos/p1/ajuste', ajuste);
+  it('cambia el stock y registra motivo y usuario', async () => {
+    const { id } = await crear();
+    const res = await llamar('post', `/${id}/ajuste`, ajuste);
     expect(res.status).toBe(201);
-    expect(rpc).toHaveBeenCalledWith('ajustar_stock', {
-      p_producto_id: 'p1',
-      p_stock_visto: 7,
-      p_stock_contado: 5,
-      p_motivo: 'Conteo',
-      p_usuario_id: 'usuario-1',
-      p_usuario_nombre: 'Ana',
-    });
+    expect((await enBase()).stock).toBe(5);
+    expect(await base.filas('select id, motivo, usuario_nombre from ajustes_stock')).toEqual([
+      { id: res.body.id, motivo: 'Conteo', usuario_nombre: 'Ana' },
+    ]);
+  });
+
+  it('muestra el motivo si la base lo rechaza', async () => {
+    const { id } = await crear();
+    const res = await llamar('post', `/${id}/ajuste`, { ...ajuste, stockVisto: 9 });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('El stock cambió a 7 mientras ajustabas. Vuelve a contar');
   });
 
   it.each([{ motivo: ' ' }, { stockContado: -1 }, { stockContado: 1.5 }, { stockVisto: null }])(
     'rechaza %o',
     async (cambio) => {
-      const res = await enviar('post', '/api/productos/p1/ajuste', { ...ajuste, ...cambio });
-      expect(res.status).toBe(400);
-      expect(rpc).not.toHaveBeenCalled();
+      const { id } = await crear();
+      expect((await llamar('post', `/${id}/ajuste`, { ...ajuste, ...cambio })).status).toBe(400);
+      expect((await enBase()).stock).toBe(7);
     },
   );
+});
 
-  it('un vendedor no puede ajustar', async () => {
-    usarRol('seller');
-    expect((await enviar('post', '/api/productos/p1/ajuste', ajuste)).status).toBe(403);
-  });
+it('un vendedor puede ver productos, pero no cambiarlos', async () => {
+  const { id } = await crear();
+  usarRol('seller');
+  expect((await llamar('get', '')).body).toHaveLength(1);
+  expect((await llamar('put', `/${id}`, martillo)).status).toBe(403);
+  expect((await llamar('post', `/${id}/ajuste`, {})).status).toBe(403);
+});
+
+it('si la base no responde, no muestra detalles internos', async () => {
+  const aviso = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(base.db, 'query').mockRejectedValueOnce(
+    Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED' }),
+  );
+  const res = await llamar('get', '');
+  expect(res.status).toBe(500);
+  expect(res.body).toEqual({ error: 'No se pudo consultar la base de datos' });
+  expect(aviso).toHaveBeenCalled();
 });
