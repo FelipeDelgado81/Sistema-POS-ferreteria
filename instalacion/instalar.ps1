@@ -6,7 +6,9 @@ param([switch]$SinAdministrador)  # Solo para la prueba automática, que no pued
 
 $ErrorActionPreference = 'Stop'
 $tarea = 'Ferreteria POS'
-$url = 'http://localhost:3001'
+# No usar localhost: Windows prueba primero por IPv6, donde el sistema no escucha,
+# y pierde unos 2 segundos en cada conexión.
+$url = 'http://127.0.0.1:3001'
 $carpeta = Split-Path -Parent $PSScriptRoot
 Set-Location $carpeta
 

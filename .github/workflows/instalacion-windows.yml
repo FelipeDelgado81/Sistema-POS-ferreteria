@@ -40,10 +40,10 @@ jobs:
           npx tsx --env-file=.env.local -e "import('./server/lib/usuarios.ts').then((m) => m.guardarAdmin('prueba', 'Prueba', 'clave-de-prueba-1')).then(() => process.exit(0))"
           if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el usuario' }
           $datos = @{ usuario = 'prueba'; password = 'clave-de-prueba-1' } | ConvertTo-Json
-          Invoke-RestMethod http://localhost:3001/api/sesion -Method Post -ContentType application/json -Body $datos -SessionVariable sesion
-          $categorias = Invoke-RestMethod http://localhost:3001/api/categorias -WebSession $sesion
+          Invoke-RestMethod http://127.0.0.1:3001/api/sesion -Method Post -ContentType application/json -Body $datos -SessionVariable sesion
+          $categorias = Invoke-RestMethod http://127.0.0.1:3001/api/categorias -WebSession $sesion
           if ($categorias.Count -lt 1) { throw 'No llegaron las categorías' }
-          $web = Invoke-WebRequest http://localhost:3001/ventas -UseBasicParsing
+          $web = Invoke-WebRequest http://127.0.0.1:3001/ventas -UseBasicParsing
           if ($web.Content -notmatch 'id="root"') { throw 'No se abrió la web' }
       - name: Solo se puede entrar desde el mismo computador
         run: |
@@ -58,7 +58,7 @@ jobs:
           Start-Sleep -Seconds 2
           if (Get-NetTCPConnection -LocalPort 3001 -State Listen -ErrorAction SilentlyContinue) { throw 'No se detuvo' }
           foreach ($i in 1..90) {
-            try { Invoke-RestMethod http://localhost:3001/api/health -TimeoutSec 2; "Volvió en $i segundos"; exit 0 } catch { Start-Sleep -Seconds 1 }
+            try { Invoke-RestMethod http://127.0.0.1:3001/api/health -TimeoutSec 2; "Volvió en $i segundos"; exit 0 } catch { Start-Sleep -Seconds 1 }
           }
           throw 'No volvió'
       - name: Repetir la instalación conserva los datos
@@ -66,7 +66,7 @@ jobs:
           powershell -ExecutionPolicy Bypass -File instalacion\instalar.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Falló la actualización' }
           $datos = @{ usuario = 'prueba'; password = 'clave-de-prueba-1' } | ConvertTo-Json
-          Invoke-RestMethod http://localhost:3001/api/sesion -Method Post -ContentType application/json -Body $datos
+          Invoke-RestMethod http://127.0.0.1:3001/api/sesion -Method Post -ContentType application/json -Body $datos
           if (-not (Test-Path "$([Environment]::GetFolderPath('CommonDesktopDirectory'))\Ferretería.url")) { throw 'Falta el acceso directo' }
       - name: Registro del sistema
         if: always()
