@@ -691,8 +691,8 @@ grant execute on function ajustar_stock(uuid, integer, integer, text, uuid, text
 insert into categorias (nombre)
 values
   ('Herramientas'),
-  ('Construccion'),
+  ('Construcción'),
   ('Pintura'),
-  ('Electrico'),
-  ('Plomeria')
+  ('Eléctrico'),
+  ('Plomería')
 on conflict (nombre) do nothing;
