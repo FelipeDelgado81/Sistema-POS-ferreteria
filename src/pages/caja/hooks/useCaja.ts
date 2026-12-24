@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import type { MovimientoCajaTipo } from '@/types';
+import type { CajaActual, MovimientoCajaTipo } from '@/types';
 import {
   useCajaActual,
+  useCajaPendiente,
   useAbrirCaja,
   useRegistrarMovimiento,
   useCerrarCaja,
@@ -11,6 +12,7 @@ type ModalActivo = 'abrir' | 'movimiento' | 'cerrar' | null;
 
 export function useCaja() {
   const { data: caja, isLoading: loading, isError } = useCajaActual();
+  const { data: pendiente = null } = useCajaPendiente();
   const abrirMutation = useAbrirCaja();
   const movimientoMutation = useRegistrarMovimiento();
   const cerrarMutation = useCerrarCaja();
@@ -25,7 +27,9 @@ export function useCaja() {
 
   const cajaAbierta = caja?.estado === 'abierta';
 
-  const efectivoEsperado = caja?.efectivoEsperado ?? 0;
+  // La que se está cerrando: la de hoy o una olvidada.
+  const [olvidada, setOlvidada] = useState<CajaActual | null>(null);
+  const efectivoEsperado = (olvidada ?? caja)?.efectivoEsperado ?? 0;
   const diferencia = Number(efectivoFisico || 0) - efectivoEsperado;
 
   function cerrarModal() {
@@ -44,7 +48,8 @@ export function useCaja() {
     setModalActivo('movimiento');
   }
 
-  function openCerrar() {
+  function openCerrar(otra: CajaActual | null = null) {
+    setOlvidada(otra);
     setEfectivoFisico('');
     setModalActivo('cerrar');
   }
@@ -70,12 +75,14 @@ export function useCaja() {
   async function handleCerrar() {
     const monto = Number(efectivoFisico);
     if (!Number.isFinite(monto) || monto < 0) return;
-    await cerrarMutation.mutateAsync({ efectivoFisico: monto });
+    await cerrarMutation.mutateAsync({ ...(olvidada && { cajaId: olvidada.id }), efectivoFisico: monto });
     cerrarModal();
   }
 
   return {
     caja,
+    pendiente,
+    olvidada,
     loading,
     isError,
     cajaAbierta,

@@ -106,6 +106,11 @@ export interface VentaResult {
   id: string;
 }
 
+export interface AnularVentaForm {
+  motivo?: string;
+  devolverEfectivo: boolean;
+}
+
 export type VentaEstado = 'completada' | 'anulada';
 
 export interface VentaListItem {
@@ -352,6 +357,11 @@ export interface CajaActual {
   lineas: CajaLinea[];
 }
 
+export type CierreCaja = Pick<
+  CajaActual,
+  'id' | 'fecha' | 'ventasEfectivo' | 'ventasTarjeta' | 'ventasTransferencia' | 'efectivoEsperado'
+> & { efectivoFisico: number; diferencia: number };
+
 export interface AbrirCajaForm {
   fondoInicial: number;
 }
@@ -363,5 +373,7 @@ export interface MovimientoCajaForm {
 }
 
 export interface CerrarCajaForm {
+  // Solo para cerrar una de otro día que quedó abierta.
+  cajaId?: string;
   efectivoFisico: number;
 }

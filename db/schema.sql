@@ -448,16 +448,20 @@ create or replace function anular_venta(
   p_venta_id uuid,
   p_motivo text default null,
   p_usuario_id uuid default null,
-  p_usuario_nombre text default null
+  p_usuario_nombre text default null,
+  p_devolver_efectivo boolean default true
 )
 returns void as $$
 declare
   v_detalle record;
+  v_venta ventas%rowtype;
+  v_caja_id uuid;
 begin
   update ventas
   set estado = 'anulada'
   where id = p_venta_id
-  and estado = 'completada';
+  and estado = 'completada'
+  returning * into v_venta;
 
   if not found then
     raise exception 'Venta no encontrada o ya anulada';
@@ -492,10 +496,40 @@ begin
 
   insert into devoluciones (venta_id, motivo, usuario_id, usuario_nombre)
   values (p_venta_id, p_motivo, p_usuario_id, p_usuario_nombre);
+
+  -- Si la caja de esa venta sigue abierta, al anularla deja de sumar ahí. Si ya
+  -- se cerró, el efectivo que se devuelve sale de la caja de hoy.
+  if p_devolver_efectivo and v_venta.medio_pago = 'efectivo' and v_venta.total > 0
+    and not exists (
+      select 1
+      from caja_diaria
+      where fecha = (v_venta.fecha at time zone 'America/Santiago')::date
+      and estado = 'abierta'
+    )
+  then
+    select id into v_caja_id
+    from caja_diaria
+    where fecha = (now() at time zone 'America/Santiago')::date
+    and estado = 'abierta'
+    for share;
+
+    if v_caja_id is null then
+      raise exception 'Para devolver el efectivo, la caja de hoy tiene que estar abierta';
+    end if;
+
+    insert into movimientos_caja (caja_id, tipo, monto, descripcion, usuario)
+    values (
+      v_caja_id,
+      'retiro',
+      v_venta.total,
+      'Devolución de la venta #' || left(v_venta.id::text, 8),
+      p_usuario_nombre
+    );
+  end if;
 end;
 $$ language plpgsql;
 
-alter function anular_venta(uuid, text, uuid, text) set search_path = public;
+alter function anular_venta(uuid, text, uuid, text, boolean) set search_path = public;
 
 create or replace function registrar_abono(
   p_fiado_id uuid,
@@ -685,7 +719,7 @@ alter function registrar_ingreso(uuid, jsonb, date, text, text) set search_path 
 revoke execute on function registrar_ingreso(uuid, jsonb, date, text, text) from public;
 
 revoke execute on function procesar_venta(jsonb, text, text, text, numeric, uuid, numeric, numeric, uuid, text) from public;
-revoke execute on function anular_venta(uuid, text, uuid, text) from public;
+revoke execute on function anular_venta(uuid, text, uuid, text, boolean) from public;
 revoke execute on function registrar_abono(uuid, numeric, text, text, text) from public;
 
 create or replace function ajustar_stock(

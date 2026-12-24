@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../lib/auth';
-import { consultar } from '../lib/db';
+import { consultar, consultarUna } from '../lib/db';
 import { fechaChile } from '../lib/fechas';
 import { asyncHandler, createHttpError } from '../lib/http';
 
@@ -14,6 +14,8 @@ const COLUMNAS = `
   id, fecha::text, estado, fondo_inicial, efectivo_fisico, diferencia, created_at, closed_at
 `;
 
+const MAX_CIERRES = 90;
+
 function ventaLineaTipo(
   medioPago: string,
 ): 'venta_efectivo' | 'venta_tarjeta' | 'venta_transferencia' | 'venta_fiado' {
@@ -26,13 +28,19 @@ function ventaLineaTipo(
 async function buildCajaActual(cajaRow: Row | null) {
   if (!cajaRow) return null;
 
-  // Una caja cerrada no suma lo que se venda después del cierre.
+  // Una caja cerrada no suma lo que se venda después del cierre, ni cambia si más
+  // tarde se anula una venta. Se mira también el día, porque una caja olvidada
+  // se cierra cuando ya pueden haber ventas de otro.
   const ventas = await consultar(
     `select v.id, v.fecha, v.total, v.medio_pago, v.usuario_nombre
      from ventas v
      join caja_diaria c on c.id = $1
-     where v.estado = 'completada'
+     where (
+         v.estado = 'completada'
+         or exists (select 1 from devoluciones d where d.venta_id = v.id and d.fecha > c.closed_at)
+       )
        and v.fecha >= c.created_at
+       and (v.fecha at time zone 'America/Santiago')::date = c.fecha
        and (c.closed_at is null or v.fecha <= c.closed_at)
      order by v.fecha, v.id`,
     [cajaRow.id],
@@ -114,6 +122,18 @@ async function fetchCajaHoy(): Promise<Row | null> {
   return rows[0] ?? null;
 }
 
+// La caja más antigua de otro día que nadie cerró.
+async function fetchCajaPendiente(): Promise<Row | null> {
+  const rows = await consultar(
+    `select ${COLUMNAS} from caja_diaria where estado = 'abierta' and fecha < $1 order by caja_diaria.fecha limit 1`,
+    [fechaChile()],
+  );
+  return rows[0] ?? null;
+}
+
+const buscarCaja = (id: unknown) =>
+  consultarUna(`select ${COLUMNAS} from caja_diaria where id = $1`, [id], 'Caja no encontrada');
+
 router.use(requireAuth);
 
 router.get(
@@ -121,6 +141,49 @@ router.get(
   asyncHandler(async (_req, res) => {
     const caja = await fetchCajaHoy();
     res.status(200).json(await buildCajaActual(caja));
+  }),
+);
+
+router.get(
+  '/pendiente',
+  asyncHandler(async (_req, res) => {
+    res.status(200).json(await buildCajaActual(await fetchCajaPendiente()));
+  }),
+);
+
+router.get(
+  '/historial',
+  requireAdmin,
+  asyncHandler(async (_req, res) => {
+    const cajas = await consultar(
+      `select id, fecha::text, ventas_efectivo, ventas_tarjeta, ventas_transferencia,
+              efectivo_esperado, efectivo_fisico, diferencia
+       from caja_diaria
+       where estado = 'cerrada'
+       order by caja_diaria.fecha desc
+       limit $1`,
+      [MAX_CIERRES],
+    );
+    res.status(200).json(
+      cajas.map((c) => ({
+        id: c.id,
+        fecha: c.fecha,
+        ventasEfectivo: Number(c.ventas_efectivo),
+        ventasTarjeta: Number(c.ventas_tarjeta),
+        ventasTransferencia: Number(c.ventas_transferencia),
+        efectivoEsperado: Number(c.efectivo_esperado),
+        efectivoFisico: Number(c.efectivo_fisico),
+        diferencia: Number(c.diferencia),
+      })),
+    );
+  }),
+);
+
+router.get(
+  '/:id',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    res.status(200).json(await buildCajaActual(await buscarCaja(req.params.id)));
   }),
 );
 
@@ -137,6 +200,12 @@ router.post(
     const existente = await fetchCajaHoy();
     if (existente) {
       throw createHttpError(409, 'La caja de hoy ya fue abierta');
+    }
+
+    const pendiente = await fetchCajaPendiente();
+    if (pendiente) {
+      const dia = pendiente.fecha.split('-').reverse().join('-');
+      throw createHttpError(409, `Primero cierra la caja del ${dia}, que quedó abierta`);
     }
 
     const [caja] = await consultar(
@@ -194,7 +263,8 @@ router.post(
       throw createHttpError(400, 'El efectivo físico debe ser un monto válido');
     }
 
-    const cajaRow = await fetchCajaHoy();
+    // Con `cajaId` se cierra una de otro día que quedó abierta.
+    const cajaRow = payload.cajaId ? await buscarCaja(payload.cajaId) : await fetchCajaHoy();
     if (!cajaRow) {
       throw createHttpError(409, 'No hay una caja abierta hoy');
     }
