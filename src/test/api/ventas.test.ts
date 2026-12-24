@@ -63,11 +63,20 @@ describe('POST /api/ventas', () => {
       estado: 'completada',
       montoRecibido: 2000,
       vuelto: 200,
+      redondeo: 0,
+      pagoEfectivo: 1800,
+      pagoTarjeta: 0,
       numeroDte: null,
       vendedorNombre: 'Ana',
       items: [
-        { productoId, productoNombre: 'Martillo', codigo: '1', unidad: 'unidad', cantidad: 2, precioUnitario: 900, total: 1800 },
+        {
+          id: expect.any(String), productoId, productoNombre: 'Martillo', codigo: '1', unidad: 'unidad',
+          cantidad: 2, cantidadDevuelta: 0, precioUnitario: 900, total: 1800,
+        },
       ],
+      devuelto: 0,
+      devoluciones: [],
+      mediosDevolucion: ['efectivo'],
     });
     expect(await base.filas('select usuario_id from ventas')).toEqual([
       { usuario_id: '11111111-1111-1111-1111-111111111111' },
@@ -84,7 +93,7 @@ describe('POST /api/ventas', () => {
 
   it('vende por metro con decimales', async () => {
     await base.db.exec("update productos set unidad = 'metro'");
-    const res = await vender({ items: [{ productoId, cantidad: 2.35 }], totalEsperado: 2115 });
+    const res = await vender({ items: [{ productoId, cantidad: 2.35 }], totalEsperado: 2115, montoRecibido: 2200 });
     expect(res.status).toBe(201);
     expect(await stock()).toBe(7.65);
     const { body } = await llamar('get', `/ventas/${res.body.id}`);
@@ -98,6 +107,15 @@ describe('POST /api/ventas', () => {
     expect(body).toMatchObject([{ medioPago: 'transferencia', total: 1800 }]);
   });
 
+  it('cobra una parte con tarjeta y otra en efectivo, y redondea solo el efectivo', async () => {
+    await base.db.exec('update productos set precio_venta_mayorista = 831');
+    const res = await vender({ medioPago: 'mixto', montoTarjeta: 1000, montoRecibido: 700, totalEsperado: 1662 });
+    expect(res.status).toBe(201);
+    expect((await llamar('get', `/ventas/${res.body.id}`)).body).toMatchObject({
+      medioPago: 'mixto', total: 1662, pagoTarjeta: 1000, pagoEfectivo: 660, redondeo: -2, vuelto: 40,
+    });
+  });
+
   it.each([
     ['tipo de precio desconocido', { tipoPrecio: 'regalo' }, 'El tipo de precio debe ser minorista o mayorista'],
     ['fiado sin cliente', { medioPago: 'fiado' }, 'Una venta fiada necesita un cliente'],
@@ -106,6 +124,8 @@ describe('POST /api/ventas', () => {
     ['cantidad que no es número', { items: [{ productoId: 'p', cantidad: '2' }] }, 'La cantidad debe ser mayor a cero, con hasta 3 decimales'],
     ['total distinto', { totalEsperado: 1 }, 'Los precios cambiaron. Revisa el total antes de cobrar'],
     ['total que no es número', { totalEsperado: 'x' }, 'Los montos de la venta deben ser números válidos'],
+    ['monto con tarjeta que no es número', { medioPago: 'mixto', montoTarjeta: 'x' }, 'Los montos de la venta deben ser números válidos'],
+    ['efectivo que no alcanza', { montoRecibido: 1000 }, 'El efectivo recibido no alcanza'],
     ['monto recibido que no es número', { montoRecibido: 'x' }, 'Los montos de la venta deben ser números válidos'],
   ])('rechaza: %s', async (_caso, cambios, mensaje) => {
     const res = await vender(cambios);
@@ -187,6 +207,64 @@ it('anular devuelve el stock y guarda el motivo y quién fue', async () => {
     { motivo: 'Error', usuario_nombre: 'Ana' },
   ]);
   expect((await llamar('post', `/ventas/${id}/anular`)).status).toBe(400);
+});
+
+describe('devolver un producto', () => {
+  const detalle = async (id: string) => (await llamar('get', `/ventas/${id}`)).body;
+  const pedido = async (id: string, cambios = {}) => ({
+    items: [{ detalleId: (await detalle(id)).items[0].id, cantidad: 1 }], medio: 'efectivo', ...cambios,
+  });
+
+  it('primero dice cuánto hay que devolver, sin cambiar nada, y después lo guarda', async () => {
+    const { id } = (await vender()).body;
+    await usarRol('admin');
+    const calculo = await llamar('post', `/ventas/${id}/devolver/calcular`, await pedido(id));
+    expect(calculo.status).toBe(200);
+    expect(calculo.body).toEqual({ monto: 900, efectivo: 900, otro: 0, deuda: 0 });
+    expect(await stock()).toBe(8);
+
+    const res = await llamar('post', `/ventas/${id}/devolver`, await pedido(id, { motivo: ' Fallado ' }));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      estado: 'completada', total: 1800, devuelto: 900,
+      items: [{ cantidad: 2, cantidadDevuelta: 1 }],
+      devoluciones: [{
+        motivo: 'Fallado', usuario: 'Ana', monto: 900, efectivo: 900, otro: 0, medioOtro: null, deuda: 0,
+        items: [{ productoNombre: 'Martillo', unidad: 'unidad', cantidad: 1 }],
+      }],
+    });
+    expect(await stock()).toBe(9);
+    expect((await llamar('get', '/ventas')).body[0].devuelto).toBe(900);
+    expect((await llamar('get', '/caja/actual')).body).toMatchObject({ ventasEfectivo: 1800, retiros: 900, efectivoEsperado: 900 });
+  });
+
+  it('ofrece devolver a la tarjeta solo si se pagó con tarjeta', async () => {
+    const { id } = (await vender({ medioPago: 'mixto', montoTarjeta: 500, montoRecibido: undefined })).body;
+    expect((await detalle(id)).mediosDevolucion).toEqual(['efectivo', 'tarjeta']);
+    const otra = (await vender({ medioPago: 'transferencia', montoRecibido: undefined })).body;
+    expect((await detalle(otra.id)).mediosDevolucion).toEqual(['efectivo', 'transferencia']);
+  });
+
+  it('en un fiado, el cliente ve lo que se descontó de su deuda', async () => {
+    const { id } = (await vender({ medioPago: 'fiado', clienteId, montoRecibido: undefined })).body;
+    await usarRol('admin');
+    await llamar('post', `/ventas/${id}/devolver`, await pedido(id));
+    expect((await llamar('get', `/fiados?clienteId=${clienteId}`)).body).toMatchObject([
+      { montoOriginal: 1800, devuelto: 900, saldoPendiente: 900 },
+    ]);
+  });
+
+  it.each([
+    [{ items: [] }, 'Elige al menos un producto para devolver'],
+    [{ items: [{ detalleId: NO_EXISTE, cantidad: 'x' }] }, 'La cantidad debe ser mayor a cero, con hasta 3 decimales'],
+    [{ medio: 'fiado' }, 'Se devuelve en efectivo, a la tarjeta o por transferencia'],
+  ])('rechaza %j', async (cambios, mensaje) => {
+    const { id } = (await vender()).body;
+    await usarRol('admin');
+    const res = await llamar('post', `/ventas/${id}/devolver`, await pedido(id, cambios));
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(mensaje);
+  });
 });
 
 it('al anular una venta de otro día se elige si se devolvió el efectivo', async () => {

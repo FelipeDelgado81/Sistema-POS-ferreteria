@@ -121,6 +121,22 @@ describe('GET /api/reportes', () => {
     expect(body.evolucionVentas[22]).toEqual({ name: '23', total: 1000 });
   });
 
+  it('descuenta lo devuelto de los ingresos, el costo, las categorías y los más vendidos', async () => {
+    await vender('2026-12-23T15:00:00Z', martillo, 3, 1000, { total: 2700 });
+    await vender('2026-12-23T15:00:00Z', clavo, 1, 1000);
+    await base.db.exec(`
+      update detalle_ventas set cantidad_devuelta = 1, total_devuelto = 1000;
+      update ventas set devuelto = case total when 2700 then 900 else 1000 end;
+    `);
+    expect(await reporte('mes')).toMatchObject({
+      ingresosBrutos: 1800, costoMercaderia: 800, clientesAtendidos: 1,
+      ventasPorCategoria: [{ name: 'Herramientas', total: 2000, value: 100 }],
+    });
+    const { ventasHoy, topProductos } = await get('/dashboard');
+    expect(ventasHoy).toBe(1800);
+    expect(topProductos).toEqual([{ nombre: 'Martillo', unidad: 'unidad', cantidad: 2, total: 2000 }]);
+  });
+
   it('agrupa cada período en su propia escala', async () => {
     await vender('2026-12-23T03:10:00Z', martillo, 1, 1); // hoy, 00:10
     await vender('2026-12-24T02:10:00Z', martillo, 1, 10); // hoy, 23:10

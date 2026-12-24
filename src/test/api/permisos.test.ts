@@ -21,6 +21,8 @@ afterAll(() => base.db.close());
 
 const SOLO_ADMIN = [
   ['post', '/api/ventas/v1/anular'],
+  ['post', '/api/ventas/v1/devolver'],
+  ['post', '/api/ventas/v1/devolver/calcular'],
   ['post', '/api/productos'],
   ['post', '/api/productos/bulk'],
   ['put', '/api/productos/p1'],

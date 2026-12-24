@@ -11,6 +11,7 @@ const SELECT_FIADOS = `
   select
     f.*,
     v.total as monto_original,
+    (select coalesce(sum(d.monto_deuda), 0) from devoluciones d where d.venta_id = f.venta_id) as devuelto,
     coalesce(
       (
         select json_agg(
@@ -32,6 +33,8 @@ function mapFiadoFromDb(row: Row) {
     ventaId: row.venta_id,
     clienteId: row.cliente_id,
     montoOriginal: row.monto_original != null ? Number(row.monto_original) : null,
+    // Lo que bajó la deuda por devolver productos.
+    devuelto: Number(row.devuelto),
     saldoPendiente: Number(row.saldo_pendiente),
     estado: row.estado,
     fecha: row.fecha,

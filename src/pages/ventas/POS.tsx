@@ -1,10 +1,9 @@
 import { useState, useRef, useEffect } from 'react';
-import { Search, ShoppingCart, Trash2, Printer, CreditCard, Banknote, Clock, Landmark, Percent, Usb, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Search, ShoppingCart, Trash2, Printer, CreditCard, Banknote, Clock, Landmark, Split, Percent, Usb, CheckCircle2, AlertCircle } from 'lucide-react';
 import axios from 'axios';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { MEDIO_LABEL } from '@/lib/mediosPago';
-import Modal from '@/components/shared/Modal';
 import { PRODUCTOS_KEY, useProductosQuery } from '@/hooks/queries/useProductosQuery';
 import { useAuth } from '@/hooks/useAuth';
 import { CAJA_KEY } from '@/hooks/queries/useCajaQuery';
@@ -12,11 +11,13 @@ import { CLIENTES_KEY } from '@/hooks/queries/useClientesQuery';
 import { FIADOS_KEY } from '@/hooks/queries/useFiadosQuery';
 import { VENTAS_KEY } from '@/hooks/queries/useVentasQuery';
 import { UNIDADES, cantidadValida, formatearCantidad, redondearCantidad } from '@/lib/cantidades';
-import { montoDescuento, totalLinea } from '@/lib/montos';
+import { clp, montoDescuento, redondearEfectivo, totalLinea } from '@/lib/montos';
 import { buscarPorCodigo, filtrarProductos } from './buscarProductos';
 import CantidadInput from './components/CantidadInput';
 import DescuentoModal from './components/DescuentoModal';
+import EfectivoModal from './components/EfectivoModal';
 import FiadoModal from './components/FiadoModal';
+import MixtoModal from './components/MixtoModal';
 import TransferenciaModal from './components/TransferenciaModal';
 import { createVenta } from '@/services/ventasService';
 import type { Cliente, Producto, CartItem, MedioPago, Descuento } from '@/types';
@@ -44,8 +45,7 @@ export default function POS() {
   const [descuento, setDescuento] = useState<Descuento>(SIN_DESCUENTO);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [modal, setModal] = useState<'efectivo' | 'transferencia' | 'fiado' | 'descuento' | null>(null);
-  const [cashReceived, setCashReceived] = useState('');
+  const [modal, setModal] = useState<'efectivo' | 'mixto' | 'transferencia' | 'fiado' | 'descuento' | null>(null);
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [processing, setProcessing] = useState(false);
@@ -108,16 +108,11 @@ export default function POS() {
 
   const discountAmount = montoDescuento(subtotal, descuento.tipo, descuento.valor);
   const total = subtotal - discountAmount;
-  const receivedAmount = Number(cashReceived) || 0;
-  const change = Math.max(0, receivedAmount - total);
-  const isValidCash = receivedAmount >= total;
 
-  const abrirEfectivo = () => {
-    setCashReceived('');
-    setModal('efectivo');
-  };
-
-  const processSale = async (medioPago: MedioPago, montoRecibido: number | null, cliente?: Cliente) => {
+  const processSale = async (
+    medioPago: MedioPago,
+    { cliente, ...pago }: { montoRecibido?: number; montoTarjeta?: number; cliente?: Cliente } = {},
+  ) => {
     setProcessing(true);
     try {
       const items = cart.map((item) => ({
@@ -132,15 +127,19 @@ export default function POS() {
         totalEsperado: total,
         descuentoTipo: descuento.tipo,
         descuentoValor: descuento.valor,
-        montoRecibido: montoRecibido != null ? montoRecibido : undefined,
+        ...pago,
         clienteId: cliente?.id,
       });
 
       setCart([]);
       setDescuento(SIN_DESCUENTO);
       setModal(null);
+      // Lo que pagó el cliente: solo se redondea la parte en efectivo.
+      const tarjeta = pago.montoTarjeta ?? 0;
+      const cobrado =
+        medioPago === 'efectivo' || medioPago === 'mixto' ? tarjeta + redondearEfectivo(total - tarjeta) : total;
       setSuccessMessage(
-        `Venta por $${total.toLocaleString('es-CL')} completada (${MEDIO_LABEL[medioPago]}${cliente ? ` a ${cliente.razonSocial}` : ''}).`
+        `Venta por ${clp(cobrado)} completada (${MEDIO_LABEL[medioPago]}${cliente ? ` a ${cliente.razonSocial}` : ''}).`
       );
       setTimeout(() => setSuccessMessage(''), 3500);
     } catch (err) {
@@ -342,7 +341,7 @@ export default function POS() {
 
           <div className="grid grid-cols-2 gap-3 mb-4">
             <button
-              onClick={() => abrirEfectivo()}
+              onClick={() => setModal('efectivo')}
               disabled={!sePuedeCobrar}
               className="flex flex-col items-center justify-center gap-2 py-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
@@ -350,7 +349,7 @@ export default function POS() {
               Efectivo (F8)
             </button>
             <button
-              onClick={() => processSale('tarjeta', null)}
+              onClick={() => processSale('tarjeta')}
               disabled={!sePuedeCobrar}
               className="flex flex-col items-center justify-center gap-2 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
@@ -372,6 +371,14 @@ export default function POS() {
             >
               <Clock className="w-5 h-5" />
               Fiado
+            </button>
+            <button
+              onClick={() => setModal('mixto')}
+              disabled={!sePuedeCobrar || total === 0}
+              className="col-span-2 flex items-center justify-center gap-2 py-3 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Split className="w-5 h-5" />
+              Efectivo + tarjeta
             </button>
           </div>
 
@@ -400,67 +407,30 @@ export default function POS() {
         </div>
       </div>
 
-      <Modal isOpen={modal === 'efectivo'} onClose={() => setModal(null)} title="Pago en Efectivo">
-        <div className="space-y-6">
-          <div className="text-center">
-            <p className="text-sm font-medium text-slate-500 mb-1">Total a Pagar</p>
-            <p className="text-4xl font-bold text-slate-900">${total.toLocaleString('es-CL')}</p>
-          </div>
+      {modal === 'efectivo' && (
+        <EfectivoModal
+          total={total}
+          procesando={processing}
+          onClose={() => setModal(null)}
+          onConfirmar={(montoRecibido) => processSale('efectivo', { montoRecibido })}
+        />
+      )}
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">Monto Recibido</label>
-            <div className="relative">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-xl">$</span>
-              <input
-                autoFocus
-                type="number"
-                value={cashReceived}
-                onChange={(e) => setCashReceived(e.target.value)}
-                className="w-full pl-8 pr-4 py-3 text-2xl font-bold border-2 border-slate-300 rounded-xl focus:outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/20 transition-all"
-                placeholder="0"
-              />
-            </div>
-          </div>
-
-          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
-            <div className="flex justify-between items-center">
-              <span className="text-sm font-medium text-slate-600">Vuelto</span>
-              <span className={cn('text-2xl font-bold', receivedAmount >= total ? 'text-emerald-600' : 'text-rose-500')}>
-                ${change.toLocaleString('es-CL')}
-              </span>
-            </div>
-            {receivedAmount > 0 && receivedAmount < total && (
-              <p className="text-xs font-medium text-rose-500 mt-2 text-right">
-                Faltan ${(total - receivedAmount).toLocaleString('es-CL')}
-              </p>
-            )}
-          </div>
-
-          <div className="flex gap-3 pt-2">
-            <button
-              onClick={() => setModal(null)}
-              className="flex-1 py-3 px-4 bg-white border border-slate-300 text-slate-700 font-medium rounded-xl hover:bg-slate-50 transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              onClick={() => processSale('efectivo', receivedAmount)}
-              disabled={!isValidCash || processing}
-              className="flex-1 py-3 px-4 bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-300 disabled:text-slate-500 text-white font-medium rounded-xl transition-colors flex justify-center items-center gap-2"
-            >
-              <CheckCircle2 className="w-5 h-5" />
-              {processing ? 'Procesando...' : 'Confirmar Venta'}
-            </button>
-          </div>
-        </div>
-      </Modal>
+      {modal === 'mixto' && (
+        <MixtoModal
+          total={total}
+          procesando={processing}
+          onClose={() => setModal(null)}
+          onConfirmar={(montoTarjeta, montoRecibido) => processSale('mixto', { montoTarjeta, montoRecibido })}
+        />
+      )}
 
       {modal === 'transferencia' && (
         <TransferenciaModal
           total={total}
           procesando={processing}
           onClose={() => setModal(null)}
-          onConfirmar={() => processSale('transferencia', null)}
+          onConfirmar={() => processSale('transferencia')}
         />
       )}
 
@@ -481,7 +451,7 @@ export default function POS() {
           total={total}
           procesando={processing}
           onClose={() => setModal(null)}
-          onConfirmar={(cliente) => processSale('fiado', null, cliente)}
+          onConfirmar={(cliente) => processSale('fiado', { cliente })}
         />
       )}
     </div>

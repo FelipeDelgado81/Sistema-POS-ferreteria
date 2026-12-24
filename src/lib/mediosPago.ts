@@ -5,4 +5,5 @@ export const MEDIO_LABEL: Record<MedioPago, string> = {
   tarjeta: 'Tarjeta',
   transferencia: 'Transferencia',
   fiado: 'Fiado',
+  mixto: 'Efectivo + tarjeta',
 };

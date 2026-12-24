@@ -26,7 +26,7 @@ router.get(
 
     const [ventas, [conteos], topProductos] = await Promise.all([
       consultar(
-        `select (fecha at time zone 'America/Santiago')::date::text as dia, sum(total) as total
+        `select (fecha at time zone 'America/Santiago')::date::text as dia, sum(total - devuelto) as total
          from ventas
          where estado = 'completada' and fecha >= $1
          group by 1`,
@@ -39,13 +39,13 @@ router.get(
         [inicioDiaChile(`${hoy.slice(0, 7)}-01`)],
       ),
       consultar(
-        `select p.nombre, p.unidad, sum(d.cantidad) as cantidad, sum(d.total) as total
+        `select p.nombre, p.unidad, sum(d.cantidad - d.cantidad_devuelta) as cantidad, sum(d.total - d.total_devuelto) as total
          from detalle_ventas d
          join ventas v on v.id = d.venta_id
          join productos p on p.id = d.producto_id
-         where v.estado = 'completada' and v.fecha >= $1
+         where v.estado = 'completada' and v.fecha >= $1 and d.cantidad > d.cantidad_devuelta
          group by p.id
-         order by sum(d.cantidad) desc, p.nombre
+         order by sum(d.cantidad - d.cantidad_devuelta) desc, p.nombre
          limit 5`,
         [new Date(now.getTime() - 30 * DAY_MS)],
       ),

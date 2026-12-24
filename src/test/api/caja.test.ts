@@ -79,6 +79,36 @@ describe('/api/caja', () => {
     expect((await actual()).ventasEfectivo).toBe(10);
   });
 
+  it('suma lo cobrado: el efectivo redondeado y cada parte de un pago mixto', async () => {
+    await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    await base.db.exec(`insert into ventas (total, medio_pago, redondeo, monto_tarjeta) values
+      (662, 'efectivo', -2, 0), (1662, 'mixto', -2, 1000)`);
+    const caja = await actual();
+    expect(caja).toMatchObject({ ventasEfectivo: 1320, ventasTarjeta: 1000, efectivoEsperado: 1320 });
+    expect(
+      caja.lineas.slice(1).map((l: { tipo: string; monto: number }) => `${l.tipo} ${l.monto}`).sort(),
+    ).toEqual(['venta_efectivo 660', 'venta_efectivo 660', 'venta_tarjeta 1000']);
+  });
+
+  it('resta lo devuelto a la tarjeta o de la deuda, aunque la venta sea de otro día', async () => {
+    await llamar('post', '/caja/abrir', { fondoInicial: 0 });
+    await vender(1000, 'fiado');
+    await vender(3000, 'tarjeta', "now() - interval '3 days'");
+    await base.db.exec(`
+      insert into devoluciones (venta_id, monto, monto_otro, medio_otro) select id, 500, 500, 'tarjeta' from ventas where total = 3000;
+      insert into devoluciones (venta_id, monto, monto_deuda) select id, 400, 400 from ventas where total = 1000;
+    `);
+    const caja = await actual();
+    expect(caja).toMatchObject({ ventasTarjeta: -500, ventasFiado: 600, ventasEfectivo: 0, efectivoEsperado: 0 });
+    expect(caja.lineas.filter((l: { tipo: string }) => l.tipo === 'devolucion').map((l: { monto: number }) => l.monto).sort())
+      .toEqual([400, 500]);
+
+    // El cierre se guarda aunque el neto con tarjeta sea negativo.
+    expect((await llamar('post', '/caja/cerrar', { efectivoFisico: 0 })).status).toBe(200);
+    await base.db.exec("insert into devoluciones (venta_id, monto, monto_deuda, fecha) select id, 1, 1, now() + interval '1 minute' from ventas where total = 1000");
+    expect((await actual()).ventasFiado).toBe(600);
+  });
+
   it('suma todas las ventas aunque pasen de 1.000', async () => {
     await llamar('post', '/caja/abrir', { fondoInicial: 0 });
     await base.db.exec("insert into ventas (total, medio_pago) select 10, 'efectivo' from generate_series(1, 1500)");

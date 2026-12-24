@@ -27,6 +27,7 @@ const LINEA_LABEL: Record<CajaLineaTipo, string> = {
   venta_tarjeta: 'Venta Tarjeta',
   venta_transferencia: 'Venta Transferencia',
   venta_fiado: 'Venta Fiado',
+  devolucion: 'Devolución',
   ingreso: 'Ingreso',
   retiro: 'Retiro',
 };
@@ -37,6 +38,7 @@ const LINEA_STYLE: Record<CajaLineaTipo, string> = {
   venta_tarjeta: 'text-blue-600',
   venta_transferencia: 'text-violet-600',
   venta_fiado: 'text-amber-600',
+  devolucion: 'text-rose-600',
   ingreso: 'text-emerald-600',
   retiro: 'text-rose-600',
 };

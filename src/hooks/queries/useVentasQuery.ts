@@ -1,10 +1,10 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { AnularVentaForm, VentaListItem, VentaDetalle, VentasFiltros } from '@/types';
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import type { AnularVentaForm, DevolucionForm, DevolucionMontos, VentaListItem, VentaDetalle, VentasFiltros } from '@/types';
 import { CAJAS_KEY } from './useCajaQuery';
 import { CLIENTES_KEY } from './useClientesQuery';
 import { FIADOS_KEY } from './useFiadosQuery';
 import { PRODUCTOS_KEY } from './useProductosQuery';
-import { getVentas, getVenta, anularVenta } from '@/services/ventasService';
+import { getVentas, getVenta, anularVenta, calcularDevolucion, devolverProductos } from '@/services/ventasService';
 
 export const VENTAS_KEY = ['ventas'] as const;
 
@@ -23,15 +23,36 @@ export function useVentaDetalle(id: string | null) {
   });
 }
 
+// Anular o devolver repone stock y cambia la caja, la deuda y los reportes.
+function actualizarTodo(qc: QueryClient) {
+  for (const queryKey of [VENTAS_KEY, PRODUCTOS_KEY, CAJAS_KEY, CLIENTES_KEY, FIADOS_KEY]) {
+    qc.invalidateQueries({ queryKey });
+  }
+}
+
+export function useCalculoDevolucion(id: string, payload: DevolucionForm, enabled: boolean) {
+  return useQuery<DevolucionMontos>({
+    queryKey: ['calculo-devolucion', id, payload],
+    queryFn: () => calcularDevolucion(id, payload),
+    enabled,
+    // Depende de lo que ya se devolvió o abonó: no sirve uno guardado.
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+export function useDevolverProductos() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...payload }: DevolucionForm & { id: string }) => devolverProductos(id, payload),
+    onSuccess: () => actualizarTodo(qc),
+  });
+}
+
 export function useAnularVenta() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...payload }: AnularVentaForm & { id: string }) => anularVenta(id, payload),
-    onSuccess: () => {
-      // Anular repone stock, cambia la caja y puede anular una deuda.
-      for (const queryKey of [VENTAS_KEY, PRODUCTOS_KEY, CAJAS_KEY, CLIENTES_KEY, FIADOS_KEY]) {
-        qc.invalidateQueries({ queryKey });
-      }
-    },
+    onSuccess: () => actualizarTodo(qc),
   });
 }

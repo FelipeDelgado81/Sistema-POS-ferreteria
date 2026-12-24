@@ -13,6 +13,16 @@ export function montoDescuento(subtotal: number, tipo: DescuentoTipo, valor: num
   return 0;
 }
 
+// En efectivo no hay monedas de $1 ni $5: de 1 a 5 pesos baja a la decena, de 6 a 9
+// sube. Igual que `redondear_efectivo` en la base. El `+ 0` evita el «-0».
+export const redondearEfectivo = (monto: number) => Math.ceil((monto - 5) / 10) * 10 + 0;
+
+export const clp = (n: number) => `$${n.toLocaleString('es-CL')}`;
+
+// Pesos enteros, con o sin punto de miles. Si no se entiende, 0.
+export const leerPesos = (texto: string) =>
+  /^(\d+|\d{1,3}(\.\d{3})+)$/.test(texto.trim()) ? Number(texto.replaceAll('.', '')) : 0;
+
 // Igual que en server/lib/iva.ts: el precio de venta incluye IVA y el costo no.
 const IVA = 0.19;
 
