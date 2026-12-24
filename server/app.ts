@@ -1,4 +1,5 @@
-import express, { type Express } from 'express';
+import path from 'node:path';
+import express, { type Express, type RequestHandler } from 'express';
 import { errorHandler } from './lib/http';
 import healthRouter from './routes/health';
 import sesionRouter from './routes/sesion';
@@ -14,7 +15,14 @@ import fiadosRouter from './routes/fiados';
 import dashboardRouter from './routes/dashboard';
 import reportesRouter from './routes/reportes';
 
-export function createApp(): Express {
+const noEncontrado: RequestHandler = (_req, res) => {
+  res.status(404).json({ error: 'Ruta no encontrada' });
+};
+
+// La web compilada con `npm run build`. En desarrollo la entrega Vite.
+const WEB = path.resolve(import.meta.dirname, '../dist');
+
+export function createApp(web = WEB): Express {
   const app = express();
 
   app.use(express.json({ limit: '10mb' }));
@@ -32,6 +40,15 @@ export function createApp(): Express {
   app.use('/api/fiados', fiadosRouter);
   app.use('/api/dashboard', dashboardRouter);
   app.use('/api/reportes', reportesRouter);
+  app.use('/api', noEncontrado);
+
+  // Los archivos de /assets cambian de nombre en cada versión, así que se pueden
+  // guardar para siempre. index.html no: si no, se seguiría viendo la versión anterior.
+  app.use('/assets', express.static(path.join(web, 'assets'), { immutable: true, maxAge: '1y' }), noEncontrado);
+  app.use(express.static(web, { index: false }));
+  app.get('/{*ruta}', (_req, res) => {
+    res.sendFile('index.html', { root: web, cacheControl: false, headers: { 'Cache-Control': 'no-cache' } });
+  });
 
   app.use(errorHandler);
 

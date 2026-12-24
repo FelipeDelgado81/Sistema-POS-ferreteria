@@ -1,0 +1,77 @@
+# Instala el sistema en un Windows limpio de GitHub y comprueba que funcione.
+name: Instalación en Windows
+on:
+  push:
+    branches: [develop, feature/instalacion-windows]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  instalar:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        # La versión de PowerShell que trae Windows, la misma que usará la ferretería.
+        shell: powershell
+        working-directory: C:\ferreteria-pos
+    env:
+      PGUSER: postgres
+      PGPASSWORD: root  # La que trae el equipo de prueba de GitHub.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Copiar el sistema a C:\ferreteria-pos
+        working-directory: ${{ github.workspace }}
+        run: Copy-Item -Recurse . C:\ferreteria-pos
+      - name: Encender PostgreSQL
+        run: |
+          Set-Service postgresql-x64-17 -StartupType Automatic
+          Start-Service postgresql-x64-17
+      - name: Instalar
+        run: powershell -ExecutionPolicy Bypass -File instalacion\instalar.ps1 -SinAdministrador
+      - name: Crear un usuario y entrar
+        run: |
+          npx tsx --env-file=.env.local -e "import('./server/lib/usuarios.ts').then((m) => m.guardarAdmin('prueba', 'Prueba', 'clave-de-prueba-1')).then(() => process.exit(0))"
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el usuario' }
+          $datos = @{ usuario = 'prueba'; password = 'clave-de-prueba-1' } | ConvertTo-Json
+          Invoke-RestMethod http://127.0.0.1:3001/api/sesion -Method Post -ContentType application/json -Body $datos -SessionVariable sesion
+          $categorias = Invoke-RestMethod http://127.0.0.1:3001/api/categorias -WebSession $sesion
+          if ($categorias.Count -lt 1) { throw 'No llegaron las categorías' }
+          $web = Invoke-WebRequest http://127.0.0.1:3001/ventas -UseBasicParsing
+          if ($web.Content -notmatch 'id="root"') { throw 'No se abrió la web' }
+      - name: Solo se puede entrar desde el mismo computador
+        run: |
+          $abierto = Get-NetTCPConnection -LocalPort 3001 -State Listen
+          $abierto | Format-Table LocalAddress, OwningProcess
+          if ($abierto.LocalAddress -ne '127.0.0.1') { throw 'Se puede entrar desde la red' }
+          $dueno = Invoke-CimMethod -InputObject (Get-CimInstance Win32_Process -Filter "ProcessId=$($abierto.OwningProcess)") -MethodName GetOwnerSid
+          if ($dueno.Sid -ne 'S-1-5-19') { throw "Corre con la cuenta $($dueno.Sid)" }
+      - name: Si se cae, vuelve solo
+        run: |
+          Stop-Process -Force -Id (Get-NetTCPConnection -LocalPort 3001 -State Listen).OwningProcess
+          Start-Sleep -Seconds 2
+          if (Get-NetTCPConnection -LocalPort 3001 -State Listen -ErrorAction SilentlyContinue) { throw 'No se detuvo' }
+          foreach ($i in 1..90) {
+            try { Invoke-RestMethod http://127.0.0.1:3001/api/health -TimeoutSec 2; "Volvió en $i segundos"; exit 0 } catch { Start-Sleep -Seconds 1 }
+          }
+          throw 'No volvió'
+      - name: Repetir la instalación conserva los datos
+        run: |
+          powershell -ExecutionPolicy Bypass -File instalacion\instalar.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la actualización' }
+          $datos = @{ usuario = 'prueba'; password = 'clave-de-prueba-1' } | ConvertTo-Json
+          Invoke-RestMethod http://127.0.0.1:3001/api/sesion -Method Post -ContentType application/json -Body $datos
+          # GitHub no lee bien las tildes de estos pasos: 0xED es la í.
+          $acceso = "$([Environment]::GetFolderPath('CommonDesktopDirectory'))\Ferreter$([char]0xED)a.url"
+          if (-not (Test-Path $acceso)) { throw 'Falta el acceso directo' }
+      - name: Registro del sistema
+        if: always()
+        run: |
+          Get-Content logs\servidor.log -ErrorAction SilentlyContinue
+          Get-ScheduledTaskInfo 'Ferreteria POS' -ErrorAction SilentlyContinue
