@@ -19,6 +19,7 @@ vi.mock('@/services/sesionService', () => ({ getSesion: vi.fn() }));
 
 import { getProductos } from '@/services/productosService';
 import { createVenta } from '@/services/ventasService';
+import type { Cliente } from '@/types';
 import { createCliente, getClientes } from '@/services/clientesService';
 import { getSesion } from '@/services/sesionService';
 
@@ -134,6 +135,61 @@ describe('POS', () => {
       expect(cantidad()).toHaveValue('10');
       await userEvent.click(screen.getByRole('button', { name: '-' }));
       expect(cantidad()).toHaveValue('9');
+    });
+  });
+
+  describe('fiado', () => {
+    const cliente = (id: string, razonSocial: string, deuda = 0): Cliente => ({
+      id, razonSocial, deuda, rut: '', direccion: '', email: '', telefono: '', tipo: 'Persona', createdAt: '',
+    });
+    const abrirFiado = async () => {
+      await abrir();
+      await userEvent.click(screen.getByRole('button', { name: /Martillo/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Fiado' }));
+    };
+
+    it('elige al cliente, muestra cómo queda su deuda y vende a su nombre', async () => {
+      vi.mocked(getClientes).mockResolvedValue([cliente('c1', 'Eva Pérez', 5000), cliente('c2', 'Juan')]);
+      await abrirFiado();
+      await userEvent.type(await screen.findByLabelText('Buscar cliente'), 'perez');
+      expect(screen.queryByRole('button', { name: /Juan/ })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: /Eva Pérez/ }));
+      expect(screen.getByText('$6.000')).toBeInTheDocument();
+      expect(createVenta).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Confirmar fiado' }));
+      await waitFor(() => expect(createVenta).toHaveBeenCalled());
+      expect(vi.mocked(createVenta).mock.calls[0][0]).toMatchObject({
+        medioPago: 'fiado', clienteId: 'c1', totalEsperado: 1000,
+      });
+      expect(await screen.findByText('Venta por $1.000 completada (Fiado a Eva Pérez).')).toBeInTheDocument();
+    });
+
+    it('si el cliente no existe, lo crea ahí mismo y queda elegido', async () => {
+      vi.mocked(getClientes).mockResolvedValue([]);
+      vi.mocked(createCliente).mockResolvedValue(cliente('c9', 'Rosa'));
+      await abrirFiado();
+      await userEvent.type(await screen.findByLabelText('Buscar cliente'), 'Rosa');
+      await userEvent.click(screen.getByRole('button', { name: 'Crear cliente nuevo' }));
+      expect(screen.getByLabelText('Nombre')).toHaveValue('Rosa');
+      await userEvent.type(screen.getByLabelText('Teléfono (opcional)'), '912345678');
+      await userEvent.click(screen.getByRole('button', { name: 'Crear y elegir' }));
+      expect(vi.mocked(createCliente).mock.calls[0][0]).toMatchObject({
+        razonSocial: 'Rosa', telefono: '912345678', tipo: 'persona',
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Confirmar fiado' }));
+      await waitFor(() => expect(createVenta).toHaveBeenCalled());
+      expect(vi.mocked(createVenta).mock.calls[0][0]).toMatchObject({ clienteId: 'c9' });
+    });
+
+    it('si no se puede crear el cliente, dice por qué', async () => {
+      vi.mocked(getClientes).mockResolvedValue([]);
+      vi.mocked(createCliente).mockRejectedValue(new Error('Ya existe un cliente con ese RUT'));
+      await abrirFiado();
+      await userEvent.click(await screen.findByRole('button', { name: 'Crear cliente nuevo' }));
+      await userEvent.type(screen.getByLabelText('Nombre'), 'Rosa');
+      await userEvent.click(screen.getByRole('button', { name: 'Crear y elegir' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Ya existe un cliente con ese RUT');
     });
   });
 

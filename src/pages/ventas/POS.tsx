@@ -1,18 +1,23 @@
 import { useState, useRef, useEffect } from 'react';
-import { Search, ShoppingCart, Trash2, Printer, CreditCard, Banknote, Landmark, Percent, Usb, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Search, ShoppingCart, Trash2, Printer, CreditCard, Banknote, Clock, Landmark, Percent, Usb, CheckCircle2, AlertCircle } from 'lucide-react';
 import axios from 'axios';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { MEDIO_LABEL } from '@/lib/mediosPago';
 import Modal from '@/components/shared/Modal';
 import { PRODUCTOS_KEY, useProductosQuery } from '@/hooks/queries/useProductosQuery';
+import { CAJA_KEY } from '@/hooks/queries/useCajaQuery';
+import { CLIENTES_KEY } from '@/hooks/queries/useClientesQuery';
+import { FIADOS_KEY } from '@/hooks/queries/useFiadosQuery';
+import { VENTAS_KEY } from '@/hooks/queries/useVentasQuery';
 import { UNIDADES, cantidadValida, formatearCantidad, redondearCantidad } from '@/lib/cantidades';
 import { totalLinea } from '@/lib/montos';
 import { buscarPorCodigo, filtrarProductos } from './buscarProductos';
 import CantidadInput from './components/CantidadInput';
+import FiadoModal from './components/FiadoModal';
 import TransferenciaModal from './components/TransferenciaModal';
 import { createVenta } from '@/services/ventasService';
-import type { Producto, CartItem, MedioPago, DescuentoTipo } from '@/types';
+import type { Cliente, Producto, CartItem, MedioPago, DescuentoTipo } from '@/types';
 
 // Dibujar miles de botones haría lenta la pantalla en cada tecla.
 const MAX_VISIBLES = 60;
@@ -34,7 +39,7 @@ export default function POS() {
   const [discount] = useState<{ type: DescuentoTipo; value: number }>({ type: 'none', value: 0 });
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [modal, setModal] = useState<'efectivo' | 'transferencia' | null>(null);
+  const [modal, setModal] = useState<'efectivo' | 'transferencia' | 'fiado' | null>(null);
   const [cashReceived, setCashReceived] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -109,7 +114,7 @@ export default function POS() {
     setModal('efectivo');
   };
 
-  const processSale = async (medioPago: MedioPago, montoRecibido: number | null) => {
+  const processSale = async (medioPago: MedioPago, montoRecibido: number | null, cliente?: Cliente) => {
     setProcessing(true);
     try {
       const items = cart.map((item) => ({
@@ -125,12 +130,13 @@ export default function POS() {
         descuentoTipo: discount.type,
         descuentoValor: discount.value,
         montoRecibido: montoRecibido != null ? montoRecibido : undefined,
+        clienteId: cliente?.id,
       });
 
       setCart([]);
       setModal(null);
       setSuccessMessage(
-        `Venta por $${total.toLocaleString('es-CL')} completada (${MEDIO_LABEL[medioPago]}).`
+        `Venta por $${total.toLocaleString('es-CL')} completada (${MEDIO_LABEL[medioPago]}${cliente ? ` a ${cliente.razonSocial}` : ''}).`
       );
       setTimeout(() => setSuccessMessage(''), 3500);
     } catch (err) {
@@ -141,7 +147,9 @@ export default function POS() {
       setTimeout(() => setErrorMessage(''), 4000);
     } finally {
       // También al fallar: pudo cambiar el precio o el stock.
-      qc.invalidateQueries({ queryKey: PRODUCTOS_KEY });
+      for (const queryKey of [PRODUCTOS_KEY, VENTAS_KEY, CAJA_KEY, CLIENTES_KEY, FIADOS_KEY]) {
+        qc.invalidateQueries({ queryKey });
+      }
       setProcessing(false);
     }
   };
@@ -150,14 +158,14 @@ export default function POS() {
     <div className="h-[calc(100vh-6rem)] flex flex-col lg:flex-row gap-6 animate-in fade-in duration-500 relative">
 
       {successMessage && (
-        <div className="absolute top-4 right-4 z-50 bg-emerald-100 text-emerald-800 border border-emerald-200 px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-in slide-in-from-top-4">
+        <div className="fixed top-4 right-4 z-60 bg-emerald-100 text-emerald-800 border border-emerald-200 px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-in slide-in-from-top-4">
           <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
           <span className="font-medium">{successMessage}</span>
         </div>
       )}
 
       {errorMessage && (
-        <div className="absolute top-4 right-4 z-50 bg-rose-100 text-rose-800 border border-rose-200 px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-in slide-in-from-top-4">
+        <div className="fixed top-4 right-4 z-60 bg-rose-100 text-rose-800 border border-rose-200 px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 animate-in slide-in-from-top-4">
           <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
           <span className="font-medium">{errorMessage}</span>
         </div>
@@ -347,6 +355,14 @@ export default function POS() {
               <Landmark className="w-5 h-5" />
               Transferencia
             </button>
+            <button
+              onClick={() => setModal('fiado')}
+              disabled={!sePuedeCobrar || total === 0}
+              className="flex items-center justify-center gap-2 py-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Clock className="w-5 h-5" />
+              Fiado
+            </button>
           </div>
 
           <div className="flex gap-2">
@@ -429,6 +445,15 @@ export default function POS() {
           procesando={processing}
           onClose={() => setModal(null)}
           onConfirmar={() => processSale('transferencia', null)}
+        />
+      )}
+
+      {modal === 'fiado' && (
+        <FiadoModal
+          total={total}
+          procesando={processing}
+          onClose={() => setModal(null)}
+          onConfirmar={(cliente) => processSale('fiado', null, cliente)}
         />
       )}
     </div>
